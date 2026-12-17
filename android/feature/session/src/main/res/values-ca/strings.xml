@@ -283,6 +283,17 @@
     <string name="session_sheet_fork_failed_title">No s\'ha pogut bifurcar la sessió</string>
     <string name="session_sheet_save_export_failed">No s\'ha pogut desar l\'exportació</string>
     <string name="session_sheet_export_failed_title">No s\'ha pogut exportar la sessió</string>
+    <string name="session_sheet_created">Creat</string>
+    <string name="session_sheet_updated">Actualitzat</string>
+    <string name="session_sheet_tokens">Tokens</string>
+    <string name="session_sheet_tokens_breakdown">%1$s d\'entrada · %2$s de sortida · %3$s de raonament · %4$s de lectura de caché · %5$s d\'escriptura de caché</string>
+    <string name="session_sheet_outcome">Resultat</string>
+    <string name="session_sheet_outcome_succeeded">Correcte</string>
+    <string name="session_sheet_outcome_failed">Fallit</string>
+    <string name="session_sheet_outcome_interrupted">Interrumpt</string>
+    <string name="session_sheet_agent">Agent</string>
+    <string name="session_sheet_parent">Progenitor</string>
+    <string name="session_sheet_archived">Arxivada</string>
 
     <!-- Attachments -->
     <string name="session_attachment_files_unsupported">El servidor no admet fitxers</string>
@@ -344,4 +355,15 @@
     <string name="session_media_loading_earlier">Carregant…</string>
     <string name="session_media_earlier_failed">No s\'han pogut carregar els missatges anteriors. Comprova la connexió i torna-ho a provar.</string>
     <string name="session_media_earlier_nothing_new">Als missatges que s\'acaben de carregar no hi ha res de nou. Els anteriors potser en tenen més.</string>
+    <string name="session_notepad_uncategorized">Sense categoria</string>
+    <string name="session_notepad_new_tab">Pestanya nova</string>
+    <string name="session_notepad_tab_name">Nom de la pestanya</string>
+    <string name="session_notepad_new_note">Nota nova</string>
+    <string name="session_notepad_note_title">Títol</string>
+    <string name="session_notepad_note_body">Escriu la teva nota…</string>
+    <string name="session_notepad_no_notes">Encara no hi ha notes aquí</string>
+    <string name="session_notepad_saving">S\'està desant…</string>
+    <string name="session_notepad_saved">Desat</string>
+    <string name="session_notepad_save_failed">No s\'ha pogut desar</string>
+    <string name="session_notepad">Notepad</string>
 </resources>
