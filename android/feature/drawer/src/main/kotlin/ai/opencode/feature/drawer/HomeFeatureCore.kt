@@ -243,6 +243,7 @@ private fun HomeFeature.coreRoute(state: State, action: Action): Reduced<State, 
         // Named here as well as in AppFeature (which persists it), so the publications watching this
         // reducer see the new name and republish.
         is HomeFeature.DelegateAction.ServerRenamed -> {
+            if (state.settings?.hasPendingAutomations == true) return Reduced(state)
             if (delegate.server.persistenceID != state.server.persistenceID) {
                 Reduced(state)
             } else {
@@ -254,8 +255,10 @@ private fun HomeFeature.coreRoute(state: State, action: Action): Reduced<State, 
     }
 
     is Action.SearchChanged -> Reduced(state.copy(search = action.text))
-    is Action.SettingsShownChanged ->
+    is Action.SettingsShownChanged -> {
+        if (!action.isShown && state.settings?.hasPendingAutomations == true) return Reduced(state)
         Reduced(if (action.isShown) state.showingSettings() else state.copy(settings = null))
+    }
 
     is Action.Settings -> {
         val reduced = reducePreferences(state, action.action)

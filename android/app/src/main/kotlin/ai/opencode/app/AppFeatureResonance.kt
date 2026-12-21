@@ -63,6 +63,7 @@ private fun AppFeature.resonanceRequest(
         ResonanceFeature.Request.Connect -> return resonanceConnect(state)
 
         ResonanceFeature.Request.CancelPairing -> {
+            if (state.hasPendingAutomationOperation) return Reduced(state)
             // The sessions may have loaded inside Pairing's minimum beat; Cancel still wins.
             val cleared = state.copy(
                 resonance = state.resonance.copy(manualAttempt = false, retryLink = null),

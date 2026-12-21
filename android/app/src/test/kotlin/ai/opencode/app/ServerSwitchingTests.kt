@@ -4,14 +4,20 @@ import ai.opencode.core.dependencies.Clock
 import ai.opencode.core.dependencies.DependencyValues
 import ai.opencode.core.dependencies.TestClock
 import ai.opencode.core.sharing.shared
+import ai.opencode.core.store.Effect
 import ai.opencode.core.store.TestStore
 import ai.opencode.core.testing.TestIsolationRule
 import ai.opencode.feature.drawer.HomeFeature
+import ai.opencode.feature.system.SessionDirectory
+import ai.opencode.feature.system.SystemAction
+import ai.opencode.feature.settings.AutomationsFeature
+import ai.opencode.feature.settings.SettingsFeature
 import ai.opencode.server.OpenCodeClient
 import ai.opencode.server.OpenCodeClientError
 import ai.opencode.server.OpenCodeServer
 import ai.opencode.server.ServerSharedKeys
 import ai.opencode.server.model.OpenCodeHomeSnapshot
+import ai.opencode.server.model.OpenCodeSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -21,6 +27,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.time.Instant
 
 /**
  * The `AppFeature` part. A `Shared` here is a reference, so shared values are checked after the
@@ -52,6 +59,17 @@ class ServerSwitchingTests {
     private fun saveAll(servers: List<OpenCodeServer>) = shared.run { shared(ServerSharedKeys.savedServers).set(servers) }
 
     private fun connected(server: OpenCodeServer) = shared.appState().copy(connection = AppFeature.State.Connection.Connected, home = home(server))
+
+    private fun pendingHome(server: OpenCodeServer): HomeFeature.State {
+        val settings = SettingsFeature.State(
+            server = server,
+            automations = AutomationsFeature.State(
+                server = server,
+                uncertainOperation = AutomationsFeature.UncertainOperation(token = 1),
+            ),
+        )
+        return home(server).copy(settings = settings)
+    }
 
     // MARK: Names
 
@@ -108,6 +126,82 @@ class ServerSwitchingTests {
     }
 
     // MARK: Switching
+
+    @Test
+    fun pendingAutomationPinsTheServerDuringASwitch() {
+        val laptop = OpenCodeServer(url = "http://192.168.1.20:4096", username = "opencode", password = "a")
+        val studio = OpenCodeServer(url = "http://10.0.0.4:4096", username = "opencode", password = "b")
+        val state = connected(laptop).copy(home = pendingHome(laptop))
+        val reduced = AppFeature().switchServer(studio, state)
+        assertEquals(state, reduced.state)
+        assertTrue(reduced.effect is Effect.None)
+    }
+
+    @Test
+    fun pendingAutomationBlocksSamePersistenceIdCredentialEdit() {
+        val laptop = OpenCodeServer(url = "http://192.168.1.20:4096", username = "opencode", password = "a")
+        val edited = laptop.copy(password = "new-password")
+        val state = connected(laptop).copy(home = pendingHome(laptop))
+        val switched = AppFeature().switchServer(edited, state)
+        assertEquals(state, switched.state)
+        assertTrue(switched.effect is Effect.None)
+        val editedState = state.load(laptop).copy(password = "new-password")
+        val connected = AppFeature().connect(editedState)
+        assertEquals(editedState, connected.state)
+        assertTrue(connected.effect is Effect.None)
+    }
+
+    @Test
+    fun pendingAutomationBlocksRemovalAndPairing() {
+        val laptop = OpenCodeServer(url = "http://192.168.1.20:4096", username = "opencode", password = "a")
+        val state = connected(laptop).copy(home = pendingHome(laptop))
+        val removed = serverDeleted(state, laptop)
+        assertEquals(state, removed.state)
+        assertTrue(removed.effect is Effect.None)
+        val paired = AppFeature().pair(state, "http://192.168.1.20:4096/auth/connect/abc", tap = false)
+        assertEquals(state, paired.state)
+        assertTrue(paired.effect is Effect.None)
+    }
+
+    @Test
+    fun pendingAutomationSuppressesSystemNavigationEffect() {
+        val laptop = OpenCodeServer(url = "http://192.168.1.20:4096", username = "opencode", password = "a")
+        val session = OpenCodeSession(
+            id = "ses_1",
+            serverTitle = "Build",
+            projectID = "project",
+            directory = "/work/repo",
+            updatedAt = Instant.EPOCH,
+        )
+        val state = connected(laptop).copy(home = pendingHome(laptop).copy(sessions = listOf(session)))
+        val action = SystemAction(
+            serverKey = SessionDirectory.serverKey(laptop.persistenceID),
+            destination = SystemAction.Destination.Session(session.id),
+        )
+        val reduced = AppFeature().routeSystemAction(action, state)
+        assertEquals(state, reduced.state)
+        assertTrue(reduced.effect is Effect.None)
+    }
+
+    @Test
+    fun homeResponseAbortsSwitchWhenAutomationBecomesPending() = runTest {
+        val laptop = OpenCodeServer(url = "http://192.168.1.20:4096", username = "opencode", password = "a")
+        val studio = OpenCodeServer(url = "http://10.0.0.4:4096", username = "opencode", password = "b")
+        val state = connected(laptop).copy(
+            home = pendingHome(laptop).copy(switchingTo = studio),
+            connection = AppFeature.State.Connection.LoadingHome(studio),
+            connectionAttempt = AppFeature.ConnectionAttempt(id = 1, server = studio, switchesBack = true),
+        )
+        val store = store(state)
+        store.exhaustive = false
+        store.send(AppFeature.Action.HomeResponse(1, Result.success(snapshot)))
+        assertEquals(laptop, store.state.home?.server)
+        assertNull(store.state.home?.switchingTo)
+        assertNull(store.state.connectionAttempt)
+        assertEquals(1L, store.state.home?.settings?.automations?.uncertainOperation?.token)
+        assertEquals(AppFeature.State.Connection.Connected, store.state.connection)
+        store.finish()
+    }
 
     @Test
     fun aSwitchFromSettingsStaysInSettings() = runTest {

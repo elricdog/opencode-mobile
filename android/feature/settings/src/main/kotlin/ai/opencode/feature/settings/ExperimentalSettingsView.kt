@@ -49,6 +49,7 @@ fun ExperimentalSettingsView(store: SettingsStore, focus: ExperimentalFeature?) 
         remember(feature) { shared(feature.key).flow }.collectAsState().value
     }
     val all by remember { shared(AllExperiments.key).flow }.collectAsState()
+    val automationsEnabled by remember { shared(AutomationsExperimentalKey).flow }.collectAsState()
     val send = { action: HomeSettingsFeature.Action -> store.send(SettingsFeature.Action.Settings(action)) }
     val listState = rememberLazyListState()
     var highlighted by remember { mutableStateOf<ExperimentalFeature?>(null) }
@@ -120,6 +121,15 @@ fun ExperimentalSettingsView(store: SettingsStore, focus: ExperimentalFeature?) 
         }
         settingsSection(key = ExperimentalGroup.transcript, header = header(ExperimentalGroup.transcript)) {
             toggles(ExperimentalGroup.transcript, leadingDivider = false)
+        }
+        settingsSection(key = "automations-experimental") {
+            SettingsToggleRow(
+                title = stringResource(R.string.settings_automations_title),
+                checked = automationsEnabled,
+                onCheckedChange = { store.send(SettingsFeature.Action.AutomationsExperimentalChanged(it)) },
+                symbol = "clock",
+                tint = SettingsTint.Green,
+            )
         }
     }
 }

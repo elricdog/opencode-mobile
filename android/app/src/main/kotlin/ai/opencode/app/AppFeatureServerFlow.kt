@@ -23,6 +23,7 @@ internal fun AppFeature.switchServer(
     preservingPending: Boolean = false,
 ): Reduced<AppFeature.State, AppFeature.Action> {
     val home = state.home ?: return Reduced(state)
+    if (state.hasPendingAutomationServerChange(server)) return Reduced(state)
     var next = state.copy(home = home.copy(serverSwitchNote = null))
     // Picking the server in use while another connects turns back.
     if (home.server.persistenceID == server.persistenceID) {

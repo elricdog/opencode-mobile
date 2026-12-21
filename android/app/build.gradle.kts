@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("opencode.android.application")
 }
@@ -10,10 +12,27 @@ val appLanguages = listOf(
     "sv", "tg", "th", "tk", "tr", "uk", "uz", "vi", "zh-rCN", "zh-rTW",
 )
 
+// SMIOpenCode: local release signing, active only when secrets.properties exists in android/.
+val secretsFile = layout.projectDirectory.file("secrets.properties").asFile
+val secrets = Properties()
+if (secretsFile.exists()) secretsFile.inputStream().use { secrets.load(it) }
+
 android {
     namespace = "ai.opencode.app"
+
+    signingConfigs {
+        if (secretsFile.exists()) {
+            create("smi") {
+                storeFile = file(secrets.getProperty("storeFile"))
+                storePassword = secrets.getProperty("storePassword")
+                keyAlias = secrets.getProperty("keyAlias")
+                keyPassword = secrets.getProperty("keyPassword")
+            }
+        }
+    }
+
     defaultConfig {
-        applicationId = "ai.opencode.mobilecode"
+        applicationId = "com.smi2000.smiopencode"
         // CI stamps builds so testers can tell them apart: the version code (each build installs
         // over the last), the release's version (OC_VERSION_NAME) for releases, else the short
         // commit SHA in the name.
@@ -34,6 +53,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (secretsFile.exists()) signingConfig = signingConfigs.getByName("smi")
         }
         create("benchmark") {
             initWith(getByName("release"))

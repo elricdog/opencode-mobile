@@ -19,9 +19,11 @@ import ai.opencode.feature.session.isDraft
 import ai.opencode.feature.session.sessionComposer
 import ai.opencode.feature.session.typeBelow
 import ai.opencode.feature.drawer.catchup.CatchUpFeature
+import ai.opencode.feature.settings.AutomationsFeature
 import ai.opencode.feature.settings.ConnectionStatus
 import ai.opencode.feature.settings.HomeSettingsFeature
 import ai.opencode.feature.settings.SettingsFeature
+import ai.opencode.feature.settings.SettingsPage
 import ai.opencode.feature.settings.SettingsFeature.SettingsDelegate
 import ai.opencode.feature.settings.whatsnew.WhatsNewEntry
 import ai.opencode.feature.settings.whatsnew.WhatsNewFeature
@@ -40,9 +42,17 @@ import ai.opencode.feature.voice.VoiceRoutePreferences
  * sessions for Voice's Delegator pick, so that page doesn't wait on its own load.
  */
 internal fun State.presentingSettings(settings: SettingsFeature.State): State {
+    val automations = settings.automations
+    if (settings.hasPendingAutomations && automations?.server != server) return this
+    val nextAutomations = when {
+        automations == null && SettingsPage.Automations !in settings.path -> null
+        automations?.server == server -> automations
+        else -> AutomationsFeature.State.create(server)
+    }
     val home = settingsHome
     return copy(
         settings = settings.copy(
+            automations = nextAutomations,
             voice = settings.voice.copy(server = home.server ?: settings.voice.server, sessions = sessions),
             server = home.server,
             connectionStatus = home.connectionStatus,
@@ -127,6 +137,7 @@ internal fun reducePreferences(state: State, action: HomeSettingsFeature.Action)
 /** What the presented Settings asks of Home. Its own actions are reduced by [SettingsFeature] first. */
 internal fun HomeFeature.reduceSettingsScreen(state: State, action: PresentationAction<SettingsFeature.Action>): HomeReduced {
     val presented = (action as? PresentationAction.Presented)?.action ?: return Reduced(state)
+    val pendingAutomation = state.settings?.hasPendingAutomations == true
     return when (presented) {
         // Nothing sends it.
         SettingsFeature.Action.ServersTapped -> Reduced(state)
@@ -138,16 +149,25 @@ internal fun HomeFeature.reduceSettingsScreen(state: State, action: Presentation
                 else -> Reduced(state)
             }
         is SettingsFeature.Action.Delegate -> when (val delegate = presented.action) {
-            SettingsDelegate.Close -> Reduced(state.copy(settings = null))
-            is SettingsDelegate.SwitchServer -> Reduced(state, Effect.send(Action.Delegate(DelegateAction.ServerSwitchTapped(delegate.server))))
+            SettingsDelegate.Close ->
+                if (pendingAutomation) Reduced(state) else Reduced(state.copy(settings = null))
+            is SettingsDelegate.SwitchServer ->
+                if (pendingAutomation) Reduced(state)
+                else Reduced(state, Effect.send(Action.Delegate(DelegateAction.ServerSwitchTapped(delegate.server))))
             is SettingsDelegate.RenameServer ->
-                Reduced(state, Effect.send(Action.Delegate(DelegateAction.ServerRenamed(delegate.server, delegate.name))))
+                if (pendingAutomation) Reduced(state)
+                else Reduced(state, Effect.send(Action.Delegate(DelegateAction.ServerRenamed(delegate.server, delegate.name))))
             SettingsDelegate.RetryConnection -> Reduced(state, Effect.send(Action.RetryConnectionTapped))
-            is SettingsDelegate.EditServer -> Reduced(state, Effect.send(Action.Delegate(DelegateAction.EditServerRequested(delegate.server))))
-            SettingsDelegate.PairServer -> Reduced(state, Effect.send(Action.Delegate(DelegateAction.PairServerRequested)))
-            SettingsDelegate.AddServer -> Reduced(state, Effect.send(Action.Delegate(DelegateAction.AddServerRequested)))
+            is SettingsDelegate.EditServer ->
+                if (pendingAutomation) Reduced(state)
+                else Reduced(state, Effect.send(Action.Delegate(DelegateAction.EditServerRequested(delegate.server))))
+            SettingsDelegate.PairServer ->
+                if (pendingAutomation) Reduced(state) else Reduced(state, Effect.send(Action.Delegate(DelegateAction.PairServerRequested)))
+            SettingsDelegate.AddServer ->
+                if (pendingAutomation) Reduced(state) else Reduced(state, Effect.send(Action.Delegate(DelegateAction.AddServerRequested)))
             is SettingsDelegate.RemoveServer ->
-                Reduced(state, Effect.send(Action.Delegate(DelegateAction.ServerRemovalConfirmed(delegate.server))))
+                if (pendingAutomation) Reduced(state)
+                else Reduced(state, Effect.send(Action.Delegate(DelegateAction.ServerRemovalConfirmed(delegate.server))))
             SettingsDelegate.NotificationSettingsRequested -> Reduced(
                 state,
                 Effect.merge(
@@ -160,11 +180,14 @@ internal fun HomeFeature.reduceSettingsScreen(state: State, action: Presentation
             SettingsDelegate.AndroidNotificationSettingsTapped ->
                 Reduced(state, Effect.send(Action.Notifications(HomeNotificationsFeature.Action.AndroidSettingsTapped)))
             SettingsDelegate.ConnectionsChanged -> Reduced(state, forwardToScreens(state, SessionFeature.Action.ModelsChanged))
-            is SettingsDelegate.ModelChosen -> Reduced(
-                state.copy(settings = null),
-                if (state.sessionDetail == null) Effect.none() else Effect.send(Action.detail(SessionFeature.Action.ModelPicked(delegate.model))),
-            )
-            is SettingsDelegate.TryWhatsNew -> tryWhatsNew(delegate.destination, delegate.entryID, state)
+            is SettingsDelegate.ModelChosen ->
+                if (pendingAutomation) Reduced(state)
+                else Reduced(
+                    state.copy(settings = null),
+                    if (state.sessionDetail == null) Effect.none() else Effect.send(Action.detail(SessionFeature.Action.ModelPicked(delegate.model))),
+                )
+            is SettingsDelegate.TryWhatsNew ->
+                if (pendingAutomation) Reduced(state) else tryWhatsNew(delegate.destination, delegate.entryID, state)
         }
         else -> Reduced(state)
     }
@@ -178,6 +201,7 @@ internal fun HomeFeature.reduceSettingsScreen(state: State, action: Presentation
  */
 @Suppress("UNUSED_PARAMETER")
 internal fun HomeFeature.tryWhatsNew(destination: WhatsNewEntry.Destination, entryID: String, state: State): HomeReduced {
+    if (state.settings?.hasPendingAutomations == true) return Reduced(state)
     when (destination) {
         // Settings pages push on What's New's own stack (WhatsNewFeature).
         is WhatsNewEntry.Destination.Open -> return Reduced(state)

@@ -243,6 +243,7 @@ internal fun HomeFeature.openSystemDestination(
     inBackground: Boolean = false,
     trigger: CallTrigger,
 ): HomeReduced {
+    if (state.settings?.hasPendingAutomations == true) return Reduced(state)
     var s = state.copy(settings = null)
     val session: OpenCodeSession? = when (destination) {
         is SystemAction.Destination.Session -> s.sessions.firstOrNull { it.id == destination.id } ?: return Reduced(s)

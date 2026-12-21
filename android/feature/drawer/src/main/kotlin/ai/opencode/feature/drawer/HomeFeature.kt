@@ -809,7 +809,21 @@ class HomeFeature : Reducer<HomeFeature.State, HomeFeature.Action> {
     /** The assembled body (`HomeFeatureComposition.kt`). */
     private val body: Reducer<State, Action> by lazy { builtBody() }
 
-    override fun reduce(state: State, action: Action): Reduced<State, Action> = body.reduce(state, action)
+    override fun reduce(state: State, action: Action): Reduced<State, Action> {
+        val pendingNavigation = state.settings?.hasPendingAutomations == true && when (action) {
+            is Action.SessionTapped,
+            Action.NewSessionTapped,
+            is Action.NewSessionInProjectTapped,
+            is Action.SessionNavigationReady,
+            is Action.SystemActionOpened -> true
+            else -> false
+        }
+        if (pendingNavigation) return Reduced(state)
+        if (action is Action.ServerConnected && state.settings?.hasPendingAutomations == true &&
+            action.server.copy(name = state.server.name) != state.server
+        ) return Reduced(state)
+        return body.reduce(state, action)
+    }
 
     companion object {
         /** Mark All as Read receipts in flight at once. */

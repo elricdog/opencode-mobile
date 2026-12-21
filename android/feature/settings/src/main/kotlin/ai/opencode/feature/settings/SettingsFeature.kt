@@ -12,6 +12,7 @@ import ai.opencode.feature.settings.whatsnew.WhatsNewEntry
 import ai.opencode.feature.settings.whatsnew.WhatsNewFeature
 import ai.opencode.feature.settings.whatsnew.canTryWhatsNew
 import ai.opencode.feature.settings.whatsnew.whatsNewVoiceAvailable
+import ai.opencode.core.sharing.SharedKey
 import ai.opencode.core.sharing.shared
 import ai.opencode.feature.system.notifications.PushLevel
 import ai.opencode.feature.voice.VoiceCallLog
@@ -27,6 +28,8 @@ import ai.opencode.server.model.OpenCodeModel
  */
 enum class ConnectionStatus { reconnecting, connected, disconnected }
 
+internal val AutomationsExperimentalKey = SharedKey.appStorage("experimental-automations", false)
+
 /**
  * One page on Settings' own stack. [SettingsFeature.State.path] is the stack above the root page.
  */
@@ -38,6 +41,8 @@ sealed interface SettingsPage {
     data object Language : SettingsPage
     /** Settings › Sessions: the transcript and composer preferences. */
     data object Sessions : SettingsPage
+    /** Settings › Automations: server-side timer prompt automations. */
+    data object Automations : SettingsPage
     /** Settings › Connections: the server's providers and their connections. */
     data object Connections : SettingsPage
     /** Settings › Connections › Add Provider. */
@@ -103,12 +108,17 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
         val whatsNew: WhatsNewFeature.State = WhatsNewFeature.State(),
         val serverDetails: ServerDetailsFeature.State? = null,
         val connections: ConnectionsFeature.State? = null,
+        val automations: AutomationsFeature.State? = null,
         val modelVisibility: ModelVisibilityFeature.State? = null,
         val voice: VoiceSettingsFeature.State = VoiceSettingsFeature.State(),
     ) {
         enum class Root { settings, whatsNew }
 
         val displayName: String get() = server?.friendlyName ?: serverName
+
+        /** An automation mutation must be reviewed before Settings can close or change servers. */
+        val hasPendingAutomations: Boolean
+            get() = automations?.let { it.isOperationInFlight || it.uncertainOperation != null } == true
 
         companion object {
             /**
@@ -157,6 +167,8 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
         data class WhatsNew(val action: WhatsNewFeature.Action) : Action
         data class ServerDetails(val action: ServerDetailsFeature.Action) : Action
         data class Connections(val action: ConnectionsFeature.Action) : Action
+        data class Automations(val action: AutomationsFeature.Action) : Action
+        data class AutomationsExperimentalChanged(val enabled: Boolean) : Action
         data class ModelVisibility(val action: ModelVisibilityFeature.Action) : Action
         data class Voice(val action: VoiceSettingsFeature.Action) : Action
 
@@ -214,7 +226,15 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
         ifLet(
             parent = ifLet(
                 parent = ifLet(
-                    parent = core,
+                    parent = ifLet(
+                        parent = core,
+                        state = { it.automations },
+                        setState = { s, c -> s.copy(automations = c) },
+                        action = { (it as? Action.Automations)?.action },
+                        embed = { Action.Automations(it) },
+                        child = AutomationsFeature(),
+                        childID = { it.server.persistenceID to it.navigationRevision },
+                    ),
                     state = { it.serverDetails },
                     setState = { s, c -> s.copy(serverDetails = c) },
                     action = { (it as? Action.ServerDetails)?.action },
@@ -244,11 +264,20 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
         Action.Task -> {
             // Until Home hands the server over (HomeChanged), Settings shows the last connected one.
             val server = state.server ?: shared(ServerSharedKeys.savedServer).value
-            Reduced(state.copy(server = server, voice = state.voice.copy(server = server)))
+            var next = state.copy(server = server, voice = state.voice.copy(server = server))
+            if (next.hasPendingAutomations && next.automations?.server != server) return Reduced(state)
+            val initializeAutomations = server != null && SettingsPage.Automations in next.path &&
+                next.automations?.server != server
+            if (initializeAutomations) next = next.copy(automations = AutomationsFeature.State.create(requireNotNull(server)))
+            Reduced(
+                next,
+                if (initializeAutomations) Effect.send(Action.Automations(AutomationsFeature.Action.Task)) else Effect.none(),
+            )
         }
         Action.ServersTapped -> Reduced(state)
         is Action.HomeChanged -> {
             val serverChanged = state.server?.persistenceID != action.server?.persistenceID
+            if (state.hasPendingAutomations && state.automations?.server != action.server) return Reduced(state)
             var next = state.copy(
                 server = action.server,
                 connectionStatus = action.connectionStatus,
@@ -267,29 +296,51 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
             if (serverChanged && next.connections != null) {
                 next = next.copy(connections = action.server?.let { ConnectionsFeature.State(it) })
             }
+            val initializeAutomations = SettingsPage.Automations in next.path &&
+                (next.automations == null || next.automations.server != action.server)
+            if (initializeAutomations) {
+                next = next.copy(automations = action.server?.let { AutomationsFeature.State.create(it) })
+            }
             Reduced(
                 next,
-                if (serverChanged) {
-                    Effect.merge(
-                        leaveServerDetails(state.serverDetails),
-                        if (next.modelVisibility != null) Effect.send(Action.ModelVisibility(ModelVisibilityFeature.Action.Task)) else Effect.none(),
-                        if (next.connections != null) Effect.send(Action.Connections(ConnectionsFeature.Action.Task)) else Effect.none(),
-                    )
-                } else {
-                    Effect.none()
-                },
+                Effect.merge(
+                    if (serverChanged) leaveServerDetails(state.serverDetails) else Effect.none(),
+                    if (serverChanged && next.modelVisibility != null) Effect.send(Action.ModelVisibility(ModelVisibilityFeature.Action.Task)) else Effect.none(),
+                    if (serverChanged && next.connections != null) Effect.send(Action.Connections(ConnectionsFeature.Action.Task)) else Effect.none(),
+                    if (next.automations != null && (serverChanged || initializeAutomations)) {
+                        Effect.send(Action.Automations(AutomationsFeature.Action.Task))
+                    } else {
+                        Effect.none()
+                    },
+                ),
             )
         }
         is Action.NotificationsChanged -> Reduced(state.copy(notifications = action.status))
         is Action.PagePushed -> push(state, action.page)
-        Action.BackTapped ->
-            if (state.path.isEmpty()) close(state) else setPath(state, state.path.dropLast(1))
+        Action.BackTapped -> {
+            if (state.automations?.isOperationInFlight == true) {
+                Reduced(state)
+            } else if (state.path.isEmpty()) {
+                close(state)
+            } else {
+                setPath(state, state.path.dropLast(1))
+            }
+        }
         Action.ShowSettingsRoot -> Reduced(
-            state.copy(root = State.Root.settings, path = emptyList(), whatsNew = state.whatsNew.copy(isPresented = false)),
+            leaveAutomations(
+                state.copy(root = State.Root.settings, path = emptyList(), whatsNew = state.whatsNew.copy(isPresented = false)),
+                emptyList(),
+            ),
         )
         is Action.Settings -> Reduced(state)
+        is Action.AutomationsExperimentalChanged -> {
+            if (shared(AutomationsExperimentalKey).value != action.enabled) {
+                shared(AutomationsExperimentalKey).set(action.enabled)
+            }
+            Reduced(state)
+        }
         is Action.WhatsNew -> whatsNew(state, action.action)
-        is Action.ServerDetails, is Action.ModelVisibility, is Action.Voice -> Reduced(state)
+        is Action.ServerDetails, is Action.ModelVisibility, is Action.Voice, is Action.Automations -> Reduced(state)
         is Action.Connections -> {
             val child = action.action
             val connected = child is ConnectionsFeature.Action.ConnectFinished && child.status == OpenCodeOAuthStatus.Complete
@@ -305,8 +356,10 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
         }
     }
 
-    private fun close(state: State): Reduced<State, Action> =
-        markWhatsNewRead(state, Effect.send(Action.Delegate(SettingsDelegate.Close)))
+    private fun close(state: State): Reduced<State, Action> {
+        if (state.hasPendingAutomations) return Reduced(state)
+        return markWhatsNewRead(state, Effect.send(Action.Delegate(SettingsDelegate.Close)))
+    }
 
     /**
      * Settings closing marks what was read in What's New as seen. Reduced inline, before the close
@@ -318,8 +371,12 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
     }
 
     private fun push(state: State, page: SettingsPage): Reduced<State, Action> {
+        if (page == SettingsPage.Automations && !shared(AutomationsExperimentalKey).value) return Reduced(state)
         var next = state.copy(path = state.path + page)
         val server = state.server
+        if (page == SettingsPage.Automations && next.hasPendingAutomations && next.automations?.server != server) {
+            return Reduced(state)
+        }
         when (page) {
             SettingsPage.ServerDetails ->
                 if (server != null && next.serverDetails?.server?.persistenceID != server.persistenceID) {
@@ -328,6 +385,10 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
             SettingsPage.Connections ->
                 if (server != null && next.connections?.server?.persistenceID != server.persistenceID) {
                     next = next.copy(connections = ConnectionsFeature.State(server))
+                }
+            SettingsPage.Automations ->
+                if (server != null && next.automations?.server != server) {
+                    next = next.copy(automations = AutomationsFeature.State.create(server))
                 }
             SettingsPage.Models ->
                 if (server != null && next.modelVisibility?.server?.persistenceID != server.persistenceID) {
@@ -338,11 +399,25 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
         return Reduced(next)
     }
 
-    /** Leaving a page drops what only it owned, which cancels its reads. */
+    /** Leaving Automations cancels its reads but keeps an uncertain mutation available for review. */
+    private fun leaveAutomations(state: State, path: List<SettingsPage>): State {
+        if (SettingsPage.Automations in path) return state
+        val automations = state.automations ?: return state
+        val uncertain = automations.uncertainOperation
+        return state.copy(
+            automations = if (uncertain == null) null else automations.copy(
+                navigationRevision = nextAutomationNavigationRevision(),
+                uncertainOperation = uncertain.copy(reconciling = false),
+            ),
+        )
+    }
+
+    /** Leaving a page drops its reads, except an uncertain mutation that must remain reviewable. */
     private fun setPath(state: State, path: List<SettingsPage>): Reduced<State, Action> {
         var next = state.copy(path = path)
         if (SettingsPage.ServerDetails !in path) next = next.copy(serverDetails = null)
         if (SettingsPage.Connections !in path) next = next.copy(connections = null)
+        next = leaveAutomations(next, path)
         if (path.none { it == SettingsPage.Models || it is SettingsPage.ModelProvider }) next = next.copy(modelVisibility = null)
         var effect: Effect<Action> = Effect.none()
         if (SettingsPage.CallVoicePicker in state.path && SettingsPage.CallVoicePicker !in path) {

@@ -46,7 +46,12 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /** Response bytes with the identity of the request that fetched them. */
-internal class MeasuredResponse(val data: ByteArray, val requestID: String, val correlation: NetworkRetry.Correlation) {
+internal class MeasuredResponse(
+    val data: ByteArray,
+    val requestID: String,
+    val correlation: NetworkRetry.Correlation,
+    val statusCode: Int,
+) {
     val count: Int get() = data.size
 }
 
@@ -132,7 +137,15 @@ internal suspend fun Call.awaitResponse(maxBytes: Long = MAX_RESPONSE_BYTES): Ra
                 null
             }
             if (result == null) {
-                if (continuation.isActive) continuation.resumeWithException(OpenCodeClientError(localized(R.string.server_error_response_too_large)))
+                if (continuation.isActive) {
+                    continuation.resumeWithException(
+                        OpenCodeClientError(
+                            localized(R.string.server_error_response_too_large),
+                            statusCode = response.code,
+                            serverResponseReceived = response.code in 200..299,
+                        ),
+                    )
+                }
                 return
             }
             continuation.resume(result)
@@ -197,7 +210,11 @@ internal suspend inline fun <reified T> request(
         path, query, method, body, timeout, idempotency, retry, followsRedirects,
         isConnectionProbe = isConnectionProbe, server = server,
     )
-    return decodedAs(response.data)
+    return try {
+        decodedAs(response.data)
+    } catch (error: OpenCodeClientError) {
+        throw error.copy(statusCode = response.statusCode, serverResponseReceived = true)
+    }
 }
 
 /** [request] with the failure captured as a value. */
@@ -337,12 +354,12 @@ private suspend fun performOnce(
         AppLog.network.notice {
             "$method ${loggablePath(path)}: HTTP ${response.code}${if (locationMissing) " (location missing)" else ""} after ${(clock.now() - started).logSummary}"
         }
-        val commandFailure = OpenCodeClientError.commandFailureMessage(response.body)
+        val commandFailure = OpenCodeClientError.commandFailureMessage(response.body, path)
         throw statusError(response.code, response.headers["Retry-After"], locationMissing, commandFailure)
     }
     ServerContact.shared.heard(server.persistenceID, response.url)
     link.noteAnswer(if (isConnectionProbe) null else server.persistenceID)
-    return MeasuredResponse(response.body, requestID, correlation)
+    return MeasuredResponse(response.body, requestID, correlation, response.code)
 }
 
 private class LinkChanged : Exception()

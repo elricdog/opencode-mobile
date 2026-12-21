@@ -134,6 +134,7 @@ private fun SettingsPageContent(store: SettingsStore, page: SettingsPage) {
         SettingsPage.Themes -> ThemesSettingsView(store)
         SettingsPage.Language -> LanguageSettingsView(store)
         SettingsPage.Sessions -> SessionsSettingsView(store)
+        SettingsPage.Automations -> AutomationsSettingsView(store)
         SettingsPage.Connections -> ConnectionsSettingsView(store)
         SettingsPage.AddProvider -> AddProviderSettingsView(store)
         SettingsPage.Models -> ModelVisibilitySettingsView(store)
@@ -250,6 +251,7 @@ private fun SettingsRootPage(store: SettingsStore) {
     val voiceModeEnabled by remember { shared(SharedKeys.voiceModeEnabled).flow }.collectAsState()
     val developerMode by remember { shared(SharedKeys.developerMode).flow }.collectAsState()
     val hideModels by remember { shared(ExperimentalFeature.hideModels.key).flow }.collectAsState()
+    val automationsEnabled by remember { shared(AutomationsExperimentalKey).flow }.collectAsState()
     val notificationPermission by store.observe { it.notifications.permission }
     val returnFocus = rememberSettingsReturnFocus(store, page = null)
     val push = { page: SettingsPage ->
@@ -278,6 +280,10 @@ private fun SettingsRootPage(store: SettingsStore) {
                 }
                 SettingsDivider(inset = true)
                 SettingsRow(stringResource(R.string.settings_sessions_title), "bubble.left.fill", SettingsTint.Blue, modifier = returnFocus.on(SettingsPage.Sessions)) { push(SettingsPage.Sessions) }
+                if (automationsEnabled) {
+                    SettingsDivider(inset = true)
+                    SettingsRow(stringResource(R.string.settings_automations_title), "clock", SettingsTint.Green, modifier = returnFocus.on(SettingsPage.Automations)) { push(SettingsPage.Automations) }
+                }
                 SettingsDivider(inset = true)
                 SettingsRow(stringResource(R.string.settings_connections_title), "key.fill", SettingsTint.Orange, modifier = returnFocus.on(SettingsPage.Connections)) { push(SettingsPage.Connections) }
                 if (ExperimentalFeature.hideModels.isActive(hideModels)) {

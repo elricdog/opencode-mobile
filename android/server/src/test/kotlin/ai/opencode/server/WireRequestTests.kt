@@ -9,6 +9,12 @@ import ai.opencode.server.live.WAIT_POLL_TIMEOUT
 import ai.opencode.server.live.awaitResponse
 import ai.opencode.server.model.FileReadTarget
 import ai.opencode.server.model.OpenCodeAutocompleteMentions
+import ai.opencode.server.model.OpenCodeAutomationCreateInput
+import ai.opencode.server.model.OpenCodeAutomationExpiryInput
+import ai.opencode.server.model.OpenCodeAutomationPromptActionInput
+import ai.opencode.server.model.OpenCodeAutomationTargetInput
+import ai.opencode.server.model.OpenCodeAutomationTriggerInput
+import ai.opencode.server.model.OpenCodeAutomationUpdateInput
 import ai.opencode.server.model.OpenCodeDelivery
 import ai.opencode.server.model.OpenCodeGoal
 import ai.opencode.server.model.OpenCodeOutgoingAttachment
@@ -57,6 +63,25 @@ class WireRequestTests {
         fail("Expected an OpenCodeClientError")
         throw AssertionError()
     }
+
+    private fun automationCreateInput() = OpenCodeAutomationCreateInput(
+        name = "Build watch",
+        trigger = OpenCodeAutomationTriggerInput.every("1 hour", "UTC"),
+        action = OpenCodeAutomationPromptActionInput(
+            prompt = "Check build",
+            to = OpenCodeAutomationTargetInput.session("ses_1"),
+        ),
+        directory = "/work/repo",
+    )
+
+    private fun automationRow(
+        id: String = "aut_1",
+        action: String = """{"type":"prompt","prompt":"Check build","to":{"session":"ses_1"}}""",
+        trigger: String = """{"type":"every","every":"1 hour","tz":"UTC"}""",
+        status: String = "active",
+    ): String = """
+        {"id":"$id","name":"$id","projectID":"project","directory":"/work/repo","trigger":$trigger,"tz":"UTC","action":$action,"status":"$status","runCount":0,"time":{"created":1795644290720,"updated":1795644290720}}
+    """.trimIndent()
 
     @Test
     fun aSendToAFolderThatIsGoneSaysSo() = runTest {
@@ -643,19 +668,176 @@ class WireRequestTests {
 
     @Test
     fun aResponseTooLargeToHoldIsAnError() = runBlocking {
-        fun call(body: okhttp3.ResponseBody): okhttp3.Call {
+        fun call(body: okhttp3.ResponseBody, code: Int = 200): okhttp3.Call {
             val client = okhttp3.OkHttpClient.Builder()
                 .addInterceptor { chain ->
                     okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
-                        .code(200).message("").body(body).build()
+                        .code(code).message("").body(body).build()
                 }
                 .build()
             return client.newCall(okhttp3.Request.Builder().url("http://127.0.0.1:9/api/session/ses_1/message").build())
         }
         val tooLarge = "The server’s response is too large for this device."
-        assertEquals(tooLarge, expectClientError { call(ByteArray(17).toResponseBody()).awaitResponse(maxBytes = 16) }.message)
+        val error = expectClientError { call(ByteArray(17).toResponseBody()).awaitResponse(maxBytes = 16) }
+        assertEquals(tooLarge, error.message)
+        assertEquals(200, error.statusCode)
+        assertTrue(error.serverResponseReceived)
+        assertTrue(error.mayHaveReachedServer)
+        val rejected = expectClientError { call(ByteArray(17).toResponseBody(), code = 400).awaitResponse(maxBytes = 16) }
+        assertEquals(400, rejected.statusCode)
+        assertFalse(rejected.serverResponseReceived)
+        assertFalse(rejected.mayHaveReachedServer)
         val streamed = okio.Buffer().write(ByteArray(17)).asResponseBody(contentLength = -1)
         assertEquals(tooLarge, expectClientError { call(streamed).awaitResponse(maxBytes = 16) }.message)
         assertEquals(16, call(ByteArray(16).toResponseBody()).awaitResponse(maxBytes = 16).body.size)
+    }
+
+    @Test
+    fun automationRoutesDecodeEveryActionAndKeepFilters() = runTest {
+        val prompt = automationRow()
+        val code = automationRow("aut_code", """{"type":"code","code":"return"}""")
+        val shell = automationRow("aut_shell", """{"type":"shell","command":"pwd"}""")
+        val future = automationRow("aut_future", """{"type":"future"}""", """{"type":"future"}""")
+        val mixedTarget = automationRow(
+            "aut_mixed_target",
+            """{"type":"prompt","prompt":"Check","to":{"session":"ses_1","subagent":"general"}}""",
+        )
+        val mixedTrigger = automationRow(
+            "aut_mixed_trigger",
+            trigger = """{"type":"every","every":"1 hour","at":"in 10 minutes"}""",
+        )
+        val body = """{"data":[$prompt,$code,$shell,$future,$mixedTarget,$mixedTrigger]}"""
+        withFixture(WireFixture { request ->
+            if (request.path.endsWith("/aut_1")) Reply.Json(200, """{"data":$prompt}""") else Reply.Json(200, body)
+        }) { fixture ->
+            val client = OpenCodeClient.liveValue
+            val rows = client.automations(fixture.server, "/work/repo", null)
+            assertEquals(6, rows.size)
+            assertTrue(rows[0].canManage)
+            assertFalse(rows[1].canManage)
+            assertFalse(rows[2].canManage)
+            assertFalse(rows[3].canManage)
+            assertFalse(rows[4].canManage)
+            assertFalse(rows[5].canManage)
+            client.automation(fixture.server, "aut_1")
+            assertEquals("GET /api/experimental/automation", fixture.requests[0].route)
+            assertEquals("/work/repo", fixture.requests[0].queryValue("directory"))
+            assertEquals("GET /api/experimental/automation/aut_1", fixture.requests[1].route)
+        }
+    }
+
+    @Test
+    fun automationMutationsUseTheExperimentalRoutesAndBodies() = runTest {
+        val row = automationRow()
+        withFixture(WireFixture { request ->
+            if (request.method == "DELETE") Reply.status(204) else Reply.Json(200, """{"data":$row}""")
+        }) { fixture ->
+            val client = OpenCodeClient.liveValue
+            client.createAutomation(fixture.server, automationCreateInput())
+            client.updateAutomation(
+                fixture.server,
+                "aut_1",
+                OpenCodeAutomationUpdateInput(name = "Renamed", expires = OpenCodeAutomationExpiryInput.Clear),
+            )
+            client.pauseAutomation(fixture.server, "aut_1")
+            client.resumeAutomation(fixture.server, "aut_1")
+            client.runAutomation(fixture.server, "aut_1")
+            client.deleteAutomation(fixture.server, "aut_1")
+
+            assertEquals(
+                listOf(
+                    "POST /api/experimental/automation",
+                    "PATCH /api/experimental/automation/aut_1",
+                    "POST /api/experimental/automation/aut_1/pause",
+                    "POST /api/experimental/automation/aut_1/resume",
+                    "POST /api/experimental/automation/aut_1/run",
+                    "DELETE /api/experimental/automation/aut_1",
+                ),
+                fixture.requests.map { it.route },
+            )
+            assertEquals(
+                json("""{"name":"Build watch","trigger":{"type":"every","every":"1 hour","tz":"UTC"},"action":{"prompt":"Check build","to":{"session":"ses_1"},"type":"prompt"},"directory":"/work/repo"}"""),
+                fixture.requests[0].json(),
+            )
+            assertEquals(json("""{"name":"Renamed","expires":false}"""), fixture.requests[1].json())
+        }
+    }
+
+    @Test
+    fun automationValidationErrorsKeepTheServerMessage() = runTest {
+        val body = """{"_tag":"InvalidRequestError","kind":"automation","message":"Invalid duration"}"""
+        withFixture(WireFixture { Reply.Json(400, body) }) { fixture ->
+            val error = expectClientError {
+                OpenCodeClient.liveValue.createAutomation(fixture.server, automationCreateInput())
+            }
+            assertEquals("Invalid duration", error.message)
+        }
+        val disabled = """{"_tag":"ForbiddenError","message":"Automations are disabled in this directory."}"""
+        withFixture(WireFixture { Reply.Json(403, disabled) }) { fixture ->
+            val error = expectClientError {
+                OpenCodeClient.liveValue.createAutomation(fixture.server, automationCreateInput())
+            }
+            assertEquals("Automations are disabled in this directory.", error.message)
+        }
+    }
+
+    @Test
+    fun automationInputsKeepTheWireContractClosed() {
+        assertTrue(runCatching { OpenCodeAutomationTargetInput(session = "ses_1", subagent = "general") }.isFailure)
+        assertTrue(runCatching { OpenCodeAutomationTargetInput.session("not-a-session") }.isFailure)
+        assertTrue(runCatching { OpenCodeAutomationTargetInput.subagent("general", "not-a-model") }.isFailure)
+        assertTrue(runCatching { OpenCodeAutomationTriggerInput.every(" ", null) }.isFailure)
+        val encoded = Json.encodeToString(
+            OpenCodeAutomationUpdateInput.serializer(),
+            OpenCodeAutomationUpdateInput(expires = OpenCodeAutomationExpiryInput.Clear),
+        )
+        assertEquals(json("""{"expires":false}"""), Json.parseToJsonElement(encoded))
+        assertTrue(
+            runCatching {
+                Json.decodeFromString(OpenCodeAutomationUpdateInput.serializer(), """{"expires":true}""")
+            }.isFailure,
+        )
+    }
+
+    @Test
+    fun automationCreateOmitsAnUnspecifiedTimezone() = runTest {
+        val row = automationRow(trigger = """{"type":"every","every":"1 hour"}""")
+        withFixture(WireFixture { Reply.Json(200, """{"data":$row}""") }) { fixture ->
+            OpenCodeClient.liveValue.createAutomation(
+                fixture.server,
+                automationCreateInput().copy(trigger = OpenCodeAutomationTriggerInput.every("1 hour", null)),
+            )
+            assertEquals(
+                json("""{"name":"Build watch","trigger":{"type":"every","every":"1 hour"},"action":{"prompt":"Check build","to":{"session":"ses_1"},"type":"prompt"},"directory":"/work/repo"}"""),
+                fixture.requests.single().json(),
+            )
+        }
+    }
+
+    @Test
+    fun automationErrorsAreScopedToTheAutomationRoute() {
+        for (tag in listOf("AutomationNotFoundError", "SessionNotFoundError", "InvalidRequestError", "ForbiddenError")) {
+            for (kind in listOf("automation", "Payload", "Query")) {
+                val body = """{"_tag":"$tag","kind":"$kind","message":"server detail"}""".encodeToByteArray()
+                assertEquals(
+                    "$tag/$kind",
+                    "server detail",
+                    OpenCodeClientError.commandFailureMessage(body, "/api/experimental/automation/aut_1/run"),
+                )
+                assertNull("$tag/$kind", OpenCodeClientError.commandFailureMessage(body, "/api/session/ses_1"))
+            }
+        }
+    }
+
+    @Test
+    fun aMalformedSuccessfulMutationResponseStillRequiresReconciliation() = runTest {
+        withFixture(WireFixture { Reply.Json(200, """{"data":{}}""") }) { fixture ->
+            val error = expectClientError {
+                OpenCodeClient.liveValue.createAutomation(fixture.server, automationCreateInput())
+            }
+            assertEquals(200, error.statusCode)
+            assertTrue(error.serverResponseReceived)
+            assertTrue(error.mayHaveReachedServer)
+        }
     }
 }

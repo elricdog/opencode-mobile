@@ -122,6 +122,7 @@ internal fun requestPairing(text: String, state: AppFeature.State): Reduced<AppF
 
 /** The person confirmed the waiting link: leave Home and redeem it. */
 internal fun beginPairing(link: OpenCodePairingLink, state: AppFeature.State): Reduced<AppFeature.State, AppFeature.Action> {
+    if (state.hasPendingAutomationOperation) return Reduced(state)
     val next = leaveHome(
         state.copy(
             pendingPairing = null,
@@ -139,6 +140,7 @@ internal fun beginPairing(link: OpenCodePairingLink, state: AppFeature.State): R
 
 /** Exchange a one-time pairing link for a token, then connect normally. */
 internal fun redeem(link: OpenCodePairingLink, state: AppFeature.State): Reduced<AppFeature.State, AppFeature.Action> {
+    if (state.hasPendingAutomationOperation) return Reduced(state)
     val normalized = link.normalizedForRedemption
     val generation = state.connectionGeneration + 1
     val attempt = AppFeature.ConnectionAttempt(id = generation, server = normalized.server)

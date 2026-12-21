@@ -9,6 +9,14 @@ import ai.opencode.server.live.requestActiveSessionParents
 import ai.opencode.server.live.requestAgents
 import ai.opencode.server.live.requestArchiveSession
 import ai.opencode.server.live.requestArchivedSessions
+import ai.opencode.server.live.requestAutomations
+import ai.opencode.server.live.requestAutomation
+import ai.opencode.server.live.requestCreateAutomation
+import ai.opencode.server.live.requestUpdateAutomation
+import ai.opencode.server.live.requestPauseAutomation
+import ai.opencode.server.live.requestResumeAutomation
+import ai.opencode.server.live.requestRunAutomation
+import ai.opencode.server.live.requestDeleteAutomation
 import ai.opencode.server.live.requestAssistantReply
 import ai.opencode.server.live.requestCallMCPAppTool
 import ai.opencode.server.live.requestCancelForm
@@ -91,6 +99,9 @@ import ai.opencode.server.model.OpenCodeAutocompleteCommand
 import ai.opencode.server.model.OpenCodeAutocompleteFile
 import ai.opencode.server.model.OpenCodeAutocompleteMentions
 import ai.opencode.server.model.OpenCodeAutocompleteSkill
+import ai.opencode.server.model.OpenCodeAutomation
+import ai.opencode.server.model.OpenCodeAutomationCreateInput
+import ai.opencode.server.model.OpenCodeAutomationUpdateInput
 import ai.opencode.server.model.OpenCodeContextReading
 import ai.opencode.server.model.OpenCodeDelivery
 import ai.opencode.server.model.OpenCodeDirectoryListing
@@ -291,6 +302,15 @@ data class OpenCodeClient(
         mentions: OpenCodeAutocompleteMentions,
         delivery: OpenCodeDelivery,
     ) -> Unit,
+    /** Server-side automations, optionally filtered by directory or creating session. */
+    val automations: suspend (server: OpenCodeServer, directory: String?, sessionID: String?) -> List<OpenCodeAutomation>,
+    val automation: suspend (server: OpenCodeServer, automationID: String) -> OpenCodeAutomation,
+    val createAutomation: suspend (server: OpenCodeServer, input: OpenCodeAutomationCreateInput) -> OpenCodeAutomation,
+    val updateAutomation: suspend (server: OpenCodeServer, automationID: String, input: OpenCodeAutomationUpdateInput) -> OpenCodeAutomation,
+    val pauseAutomation: suspend (server: OpenCodeServer, automationID: String) -> OpenCodeAutomation,
+    val resumeAutomation: suspend (server: OpenCodeServer, automationID: String) -> OpenCodeAutomation,
+    val runAutomation: suspend (server: OpenCodeServer, automationID: String) -> OpenCodeAutomation,
+    val deleteAutomation: suspend (server: OpenCodeServer, automationID: String) -> Unit,
     /** Previously fetched Markdown image bytes for a [markdownImageCacheKey], if cached in memory. */
     val cachedMarkdownImage: (cacheKey: String) -> ByteArray?,
     /** Decodes a `data:image/` URL or fetches and caches a Markdown image's bytes from `server`. */
@@ -420,6 +440,14 @@ data class OpenCodeClient(
             findFiles = ::requestFindFiles,
             mentionSessions = ::requestMentionSessions,
             sendCommand = ::requestSendCommand,
+            automations = ::requestAutomations,
+            automation = ::requestAutomation,
+            createAutomation = ::requestCreateAutomation,
+            updateAutomation = ::requestUpdateAutomation,
+            pauseAutomation = ::requestPauseAutomation,
+            resumeAutomation = ::requestResumeAutomation,
+            runAutomation = ::requestRunAutomation,
+            deleteAutomation = ::requestDeleteAutomation,
             cachedMarkdownImage = { dependency(MarkdownImageCache).image("markdown:$it") },
             markdownImage = { server, directory, source, fallback -> requestMarkdownImage(server, directory, source, fallback) },
             events = ::subscribeEventsSharingWindows,
@@ -518,6 +546,14 @@ data class OpenCodeClient(
                     findFiles = { _, _, _, _ -> emptyList() },
                     mentionSessions = { _, _, _ -> emptyList() },
                     sendCommand = { _, _, _, _, _, _ -> },
+                    automations = { _, _, _ -> emptyList() },
+                    automation = { _, _ -> unimplemented("automation") },
+                    createAutomation = { _, _ -> unimplemented("createAutomation") },
+                    updateAutomation = { _, _, _ -> unimplemented("updateAutomation") },
+                    pauseAutomation = { _, _ -> unimplemented("pauseAutomation") },
+                    resumeAutomation = { _, _ -> unimplemented("resumeAutomation") },
+                    runAutomation = { _, _ -> unimplemented("runAutomation") },
+                    deleteAutomation = { _, _ -> },
                     cachedMarkdownImage = { images.image("markdown:$it") },
                     markdownImage = { server, directory, source, fallback -> requestMarkdownImage(server, directory, source, fallback, images) },
                     events = { unimplemented("events") },

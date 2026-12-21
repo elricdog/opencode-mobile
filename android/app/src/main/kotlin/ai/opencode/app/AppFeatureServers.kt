@@ -18,6 +18,7 @@ import ai.opencode.server.rememberName
 
 /** Renames a saved server in place, without reconnecting; Home takes the name too. */
 internal fun renameServer(server: OpenCodeServer, name: String, state: AppFeature.State): AppFeature.State {
+    if (state.hasPendingAutomationOperation) return state
     val trimmed = name.trim()
     val renamed = (state.knownServers.firstOrNull { it.persistenceID == server.persistenceID } ?: server)
         .copy(name = trimmed.ifEmpty { null })
@@ -30,31 +31,50 @@ internal fun renameServer(server: OpenCodeServer, name: String, state: AppFeatur
     return next
 }
 
+/** Whether Home has an automation mutation that still needs review. */
+internal val AppFeature.State.hasPendingAutomationOperation: Boolean
+    get() = home?.settings?.hasPendingAutomations == true
+
+/** A pending review pins Home to the exact current server configuration until it is acknowledged. */
+internal fun AppFeature.State.hasPendingAutomationServerChange(target: OpenCodeServer): Boolean {
+    val current = home ?: return false
+    val settings = current.settings
+    return settings?.hasPendingAutomations == true &&
+        (current.server != target || settings?.automations?.server != target)
+}
+
 internal fun AppFeature.selectServer(
     server: OpenCodeServer,
     state: AppFeature.State,
     preservingPending: Boolean = false,
     keepingHome: Boolean = false,
     pairing: PairingArrival? = null,
-): Reduced<AppFeature.State, AppFeature.Action> = connect(
-    state.copy(isScanningPairingCode = false, isEditingServer = false, editingSavedServer = null).load(server),
-    preservingPending = preservingPending,
-    keepingHome = keepingHome,
-    pairing = pairing,
-)
+): Reduced<AppFeature.State, AppFeature.Action> {
+    if (state.hasPendingAutomationServerChange(server)) return Reduced(state)
+    return connect(
+        state.copy(isScanningPairingCode = false, isEditingServer = false, editingSavedServer = null).load(server),
+        preservingPending = preservingPending,
+        keepingHome = keepingHome,
+        pairing = pairing,
+    )
+}
 
 /** The form opens over Home; Home stays until the edit connects. */
 internal fun editServer(server: OpenCodeServer, state: AppFeature.State): AppFeature.State {
+    if (state.hasPendingAutomationOperation) return state
     val saved = state.knownServers.firstOrNull { it.persistenceID == server.persistenceID } ?: server
     return state.copy(editingSavedServer = saved, manualEntryDraft = null, isEditingServer = true).load(saved)
 }
 
 /** Pairing's own screen: scan a code, or paste the link `opencode pair` prints. */
-internal fun beginScanningPairingCode(state: AppFeature.State): AppFeature.State =
-    state.copy(editingSavedServer = null, isScanningPairingCode = true)
+internal fun beginScanningPairingCode(state: AppFeature.State): AppFeature.State {
+    if (state.hasPendingAutomationOperation) return state
+    return state.copy(editingSavedServer = null, isScanningPairingCode = true)
+}
 
 /** Opens the form for a new server: the last failed entry, or a blank one. */
 internal fun beginNewServer(state: AppFeature.State): AppFeature.State {
+    if (state.hasPendingAutomationOperation) return state
     val next = state.copy(isEditingServer = true, editingSavedServer = null)
     val draft = next.manualEntryDraft
     return if (draft != null) next.load(draft) else next.copy(
@@ -70,6 +90,7 @@ internal fun beginNewServer(state: AppFeature.State): AppFeature.State {
 
 /** Leaving Home to pair. */
 internal fun leaveHome(state: AppFeature.State): AppFeature.State {
+    if (state.hasPendingAutomationOperation) return state
     val current = state.homeServer ?: return state.withoutHome()
     return state.copy(returnServer = current).withoutHome()
 }
@@ -107,6 +128,7 @@ internal fun cancelConnection(
 
 /** Removing the server in use leaves Home for the saved servers, or the welcome screen when none is left. */
 internal fun serverDeleted(state: AppFeature.State, server: OpenCodeServer): Reduced<AppFeature.State, AppFeature.Action> {
+    if (state.hasPendingAutomationOperation) return Reduced(state)
     var next = state
     val wasInUse = next.homeServer?.persistenceID == server.persistenceID
     if (wasInUse) next = next.withoutHome()

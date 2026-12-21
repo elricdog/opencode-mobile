@@ -428,6 +428,7 @@ internal fun notifyVoiceSnapshot(state: State, activeIDs: Set<String>): Reduced<
  * this same turn.
  */
 private fun HomeFeature.openSessionFromDelegate(state: State, delegate: SessionFeature.Delegate.OpenSession): HomeReduced {
+    if (state.settings?.hasPendingAutomations == true) return Reduced(state)
     val toolID = delegate.toolID
     if (toolID != null && state.voiceNavigationToolID != toolID) return Reduced(state)
     val session = delegate.session

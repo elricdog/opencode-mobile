@@ -311,15 +311,28 @@ class AppFeature : Reducer<AppFeature.State, AppFeature.Action> {
             }
         }
 
-        internal fun withHome(server: OpenCodeServer, snapshot: OpenCodeHomeSnapshot?): State = copy(
-            home = HomeFeature.State(
+        internal fun withHome(server: OpenCodeServer, snapshot: OpenCodeHomeSnapshot?): State {
+            val current = home
+            val currentSettings = current?.settings
+            if (currentSettings?.hasPendingAutomations == true &&
+                (current?.server != server || currentSettings?.automations?.server != server)
+            ) return this
+            val replacement = HomeFeature.State(
                 server = server,
                 snapshot = snapshot ?: OpenCodeHomeSnapshot(projects = emptyList(), sessions = emptyList(), activeSessionIDs = emptySet()),
                 loaded = snapshot != null,
-            ),
-        )
+            )
+            return copy(
+                home = if (currentSettings?.hasPendingAutomations == true) {
+                    replacement.copy(settings = currentSettings)
+                } else {
+                    replacement
+                },
+            )
+        }
 
-        internal fun withoutHome(): State = copy(home = null)
+        internal fun withoutHome(): State =
+            if (home?.settings?.hasPendingAutomations == true) this else copy(home = null)
 
         /**
          * Whether Home can stay up while another server connects: it shows the switch in the drawer
@@ -646,8 +659,10 @@ class AppFeature : Reducer<AppFeature.State, AppFeature.Action> {
         is Action.SharesReceived -> receiveShares(action.shares, state)
         Action.ShareErrorDismissed -> Reduced(state.copy(shareError = null))
         Action.ConnectButtonTapped -> connectButtonTapped(state)
-        Action.AddServerTapped -> cancelConnection(beginNewServer(state))
+        Action.AddServerTapped ->
+            if (state.hasPendingAutomationOperation) Reduced(state) else cancelConnection(beginNewServer(state))
         is Action.EditServerTapped -> {
+            if (state.hasPendingAutomationOperation) return Reduced(state)
             val cancelled = cancelConnection(state)
             Reduced(
                 cancelled.state.copy(editingSavedServer = action.server, manualEntryDraft = null, isEditingServer = true).load(action.server),
@@ -666,7 +681,9 @@ class AppFeature : Reducer<AppFeature.State, AppFeature.Action> {
         is Action.ServerTapped -> selectServer(action.server, state)
         Action.ReturnToServerTapped -> state.returnServer?.let { selectServer(it, state) } ?: Reduced(state)
         is Action.ServerDeleted -> serverDeleted(state, action.server)
-        Action.ScanPairingCodeTapped -> cancelConnection(beginScanningPairingCode(state.copy(pasteError = null)))
+        Action.ScanPairingCodeTapped ->
+            if (state.hasPendingAutomationOperation) Reduced(state)
+            else cancelConnection(beginScanningPairingCode(state.copy(pasteError = null)))
         Action.ScannerDismissed -> {
             val next = state.copy(isScanningPairingCode = false)
             // Opened over Home, there's no attempt to cancel and Home carries on.
@@ -851,11 +868,11 @@ class AppFeature : Reducer<AppFeature.State, AppFeature.Action> {
         val session = action.result.getOrNull()
         if (session != null && session.id == action.sessionID) {
             val inserted = state.insertingSession(session)
-            return Reduced(inserted, openInHome(action.action, SystemAction.Destination.Session(session.id)))
+            return Reduced(inserted, openInHome(inserted, action.action, SystemAction.Destination.Session(session.id)))
         }
         // A remembered session that's gone falls back to the newest one.
         if (action.action.destination == SystemAction.Destination.LastViewed) {
-            return Reduced(state, openInHome(action.action, SystemAction.Destination.LastViewed))
+            return Reduced(state, openInHome(state, action.action, SystemAction.Destination.LastViewed))
         }
         return Reduced(state.copy(systemActionError = sessionNoLongerAvailableMessage))
     }
@@ -890,7 +907,7 @@ class AppFeature : Reducer<AppFeature.State, AppFeature.Action> {
                 }.cancellable(CancelID.SystemSession, cancelInFlight = true),
             )
         }
-        return Reduced(next, openInHome(action, action.destination))
+        return Reduced(next, openInHome(next, action, action.destination))
     }
 
     private fun loadNotificationSession(destination: NotificationDestination, server: OpenCodeServer): Effect<Action> {
@@ -913,19 +930,23 @@ class AppFeature : Reducer<AppFeature.State, AppFeature.Action> {
 
     private fun State.closingHomeCovers(): State {
         val home = home ?: return this
+        if (home.settings?.hasPendingAutomations == true) return this
         return copy(home = home.copy(settings = null, drawerCloseRequests = home.drawerCloseRequests + 1))
     }
 
     private fun openSession(state: State, sessionID: String): Effect<Action> {
+        if (state.hasPendingAutomationOperation) return Effect.none()
         return Effect.send(Action.Home(HomeFeature.Action.SessionTapped(sessionID)))
     }
 
-    private fun openInHome(action: SystemAction, destination: SystemAction.Destination): Effect<Action> =
-        Effect.send(
+    private fun openInHome(state: State, action: SystemAction, destination: SystemAction.Destination): Effect<Action> {
+        if (state.hasPendingAutomationOperation) return Effect.none()
+        return Effect.send(
             Action.Home(
                 HomeFeature.Action.SystemActionOpened(destination, startsCall = action.startsCall, inBackground = action.startsInBackground, origin = action.origin),
             ),
         )
+    }
 
     private fun copyText(state: State, text: String): Reduced<State, Action> {
         if (text.isEmpty()) return Reduced(state)
@@ -944,6 +965,7 @@ class AppFeature : Reducer<AppFeature.State, AppFeature.Action> {
      * replaces the link's own name for the computer.
      */
     internal fun pair(state: State, text: String, tap: Boolean, naming: String? = null): Reduced<State, Action> {
+        if (state.hasPendingAutomationOperation) return Reduced(state)
         LaunchBloomController.completeColdLaunch()
         val next = leaveHome(
             state.copy(
@@ -1058,6 +1080,16 @@ class AppFeature : Reducer<AppFeature.State, AppFeature.Action> {
         val loading = state.connection as? State.Connection.LoadingHome
         if (state.connectionAttempt?.id != action.attemptID || loading == null) return Reduced(state)
         val server = loading.server
+        if (state.hasPendingAutomationOperation &&
+            (state.home?.server != server || state.home?.settings?.automations?.server != server)
+        ) {
+            val home = state.home ?: return Reduced(state)
+            if (home.switchingTo != null) return switchBack(state, reason = null)
+            return Reduced(
+                state.copy(connectionAttempt = null, connection = State.Connection.Connected).load(home.server),
+                Effect.cancel(listOf(CancelID.Health, CancelID.Home, CancelID.SwitchTimeout)),
+            )
+        }
         val snapshot = action.result.getOrElse { error ->
             val clientError = error as? OpenCodeClientError ?: OpenCodeClientError(OpenCodeClientError.UNREACHABLE_MESSAGE)
             if (state.connectionAttempt?.switchesBack == true) return switchBack(state, after = clientError)
@@ -1088,7 +1120,8 @@ class AppFeature : Reducer<AppFeature.State, AppFeature.Action> {
         }
         // A switch made from Settings stays in Settings: the connection card shows the new server arrive.
         val previous = next.home
-        val keepsSettings = previous?.isSettingsShown == true && previous.switchingTo?.persistenceID == server.persistenceID
+        val keepsSettings = previous?.settings?.hasPendingAutomations == true ||
+            (previous?.isSettingsShown == true && previous.switchingTo?.persistenceID == server.persistenceID)
         val pairing = next.connectionAttempt?.pairing
         val reachability = previous?.serverReachability?.filterKeys { it != server.persistenceID }.orEmpty()
         // Server copies don't carry the first prompt an unnamed session is shown by; keep what this
@@ -1139,12 +1172,14 @@ class AppFeature : Reducer<AppFeature.State, AppFeature.Action> {
         keepingHome: Boolean = false,
         pairing: PairingArrival? = null,
     ): Reduced<State, Action> {
+        val pendingAutomation = state.hasPendingAutomationOperation
+        if (state.hasPendingAutomationServerChange(state.server)) return Reduced(state)
         var next = state
         if (!preservingPending) next = next.copy(pendingNotification = null, pendingSystemAction = null)
         val generation = next.connectionGeneration + 1
         val attempt = ConnectionAttempt(id = generation, server = next.server, pairing = pairing)
         next = next.copy(connection = State.Connection.Connecting, connectionGeneration = generation, connectionAttempt = attempt)
-        if (!keepingHome) next = next.withoutHome()
+        if (!keepingHome && !pendingAutomation) next = next.withoutHome()
         val link = dependency(ServerLinkClient)
         val localNetwork = dependency(LocalNetworkPermission)
         val health = Effect.run<Action> { send ->

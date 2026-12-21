@@ -558,6 +558,7 @@ fun <T> SettingsSegmentedControl(
     title: (T) -> String,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val colors = OpenCodeTheme.colors
     val shape = RoundedCornerShape(OpenCodeRadius.sm)
@@ -611,7 +612,7 @@ fun <T> SettingsSegmentedControl(
                     Modifier
                         .weight(1f)
                         .height(SegmentTapHeight)
-                        .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(option) }),
+                        .selectable(selected = isSelected, enabled = enabled, role = Role.RadioButton, onClick = { onSelect(option) }),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (reduceMotion) {
