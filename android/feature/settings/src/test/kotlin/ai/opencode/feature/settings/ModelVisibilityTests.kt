@@ -3,6 +3,7 @@ package ai.opencode.feature.settings
 import ai.opencode.core.dependencies.withDependencies
 import ai.opencode.core.haptics.HapticsClient
 import ai.opencode.core.sharing.SharedStore
+import ai.opencode.core.store.Effect
 import ai.opencode.core.store.TestStore
 import ai.opencode.core.testing.TestIsolationRule
 import ai.opencode.feature.settings.ModelVisibilityFeature.Action
@@ -787,6 +788,84 @@ class AutomationsFeatureTests {
         store.receive({ it is AutomationsFeature.Action.AutomationsLoaded && it.result.isSuccess })
         assertEquals(1, calls)
         store.skipInFlightEffects()
+    }
+
+    @Test fun missingOrReadOnlyOriginalCannotBeSaved() {
+        val edited = reducer.reduce(initial, AutomationsFeature.Action.EditTapped(info.id)).state
+        val missing = reducer.reduce(
+            edited.copy(automations = emptyList()),
+            AutomationsFeature.Action.SaveTapped,
+        ).state
+        assertNull(missing.activeSaveAttempt)
+        assertTrue(missing.editor?.error != null)
+        assertTrue(!automationTargetIsValid(missing, requireNotNull(missing.editor)))
+
+        val readOnly = info.copy(status = "unknown")
+        val readOnlyState = edited.copy(automations = listOf(readOnly))
+        val rejected = reducer.reduce(readOnlyState, AutomationsFeature.Action.SaveTapped).state
+        assertNull(rejected.activeSaveAttempt)
+        assertTrue(rejected.editor?.error != null)
+        assertTrue(!automationTargetIsValid(rejected, requireNotNull(rejected.editor)))
+    }
+
+    @Test fun nonAmbiguousFailuresScheduleAnotherAutomationRead() {
+        val mutationStarted = initial.copy(busyID = info.id, activeMutationAttempt = 1)
+        val mutationFailed = reducer.reduce(
+            mutationStarted,
+            AutomationsFeature.Action.MutationFinished(
+                info.id,
+                AutomationsFeature.Mutation.Pause,
+                Result.failure(OpenCodeClientError("bad request", statusCode = 400)),
+                attempt = 1,
+            ),
+        )
+        assertTrue(mutationFailed.effect is Effect.Cancellable<*>)
+
+        val edited = reducer.reduce(initial, AutomationsFeature.Action.EditTapped(info.id)).state
+        val saveStarted = edited.copy(
+            activeSaveAttempt = 1,
+            editor = edited.editor?.copy(isSaving = true),
+        )
+        val saveFailed = reducer.reduce(
+            saveStarted,
+            AutomationsFeature.Action.SaveFinished(
+                Result.failure(OpenCodeClientError("bad request", statusCode = 400)),
+                attempt = 1,
+            ),
+        )
+        assertTrue(saveFailed.effect is Effect.Cancellable<*>)
+    }
+
+    @Test fun automationReadsDoNotCancelEachOther() {
+        val reduced = withDependencies({ this[OpenCodeClient] = OpenCodeClient.testValue }) {
+            reducer.reduce(initial, AutomationsFeature.Action.Poll)
+        }
+        val read = reduced.effect as Effect.Cancellable<*>
+        assertTrue(!read.cancelInFlight)
+    }
+
+    @Test fun disablingExperimentalAutomationsKeepsPendingReview() = runTest {
+        val shared = SettingsTestShared()
+        shared.set(AutomationsExperimentalKey, true)
+        val pending = AutomationsFeature.State(
+            server = server,
+            automations = listOf(info),
+            uncertainOperation = AutomationsFeature.UncertainOperation(token = 1, reconciling = false, reconciled = true),
+        )
+        val store = TestStore(
+            SettingsFeature.State(
+                server = server,
+                path = listOf(SettingsPage.Automations),
+                automations = pending,
+            ),
+            SettingsFeature(),
+            this,
+        ) { this[SharedStore] = shared.store }
+        store.send(SettingsFeature.Action.AutomationsExperimentalChanged(false))
+        assertTrue(shared.get(AutomationsExperimentalKey))
+        assertEquals(pending, store.state.automations)
+        assertEquals(listOf(SettingsPage.Automations), store.state.path)
+        store.finish()
     }
 
     private suspend fun captureUpdate(

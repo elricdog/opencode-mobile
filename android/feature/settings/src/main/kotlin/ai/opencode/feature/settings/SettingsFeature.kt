@@ -334,6 +334,7 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
         )
         is Action.Settings -> Reduced(state)
         is Action.AutomationsExperimentalChanged -> {
+            if (!action.enabled && state.hasPendingAutomations) return Reduced(state)
             if (shared(AutomationsExperimentalKey).value != action.enabled) {
                 shared(AutomationsExperimentalKey).set(action.enabled)
             }

@@ -3,18 +3,23 @@ package ai.opencode.app
 import ai.opencode.core.dependencies.Clock
 import ai.opencode.core.dependencies.DependencyValues
 import ai.opencode.core.dependencies.TestClock
+import ai.opencode.core.dependencies.withDependencies
 import ai.opencode.core.sharing.shared
 import ai.opencode.core.store.Effect
+import ai.opencode.core.store.PresentationAction
 import ai.opencode.core.store.TestStore
 import ai.opencode.core.testing.TestIsolationRule
 import ai.opencode.feature.drawer.HomeFeature
+import ai.opencode.feature.system.NotificationDestination
 import ai.opencode.feature.system.SessionDirectory
 import ai.opencode.feature.system.SystemAction
 import ai.opencode.feature.settings.AutomationsFeature
 import ai.opencode.feature.settings.SettingsFeature
+import ai.opencode.server.LocalNetworkPermission
 import ai.opencode.server.OpenCodeClient
 import ai.opencode.server.OpenCodeClientError
 import ai.opencode.server.OpenCodeServer
+import ai.opencode.server.ServerLinkClient
 import ai.opencode.server.ServerSharedKeys
 import ai.opencode.server.model.OpenCodeHomeSnapshot
 import ai.opencode.server.model.OpenCodeSession
@@ -181,6 +186,439 @@ class ServerSwitchingTests {
         val reduced = AppFeature().routeSystemAction(action, state)
         assertEquals(state, reduced.state)
         assertTrue(reduced.effect is Effect.None)
+    }
+
+    @Test
+    fun healthResponseDoesNotRememberTargetWhenAutomationBecomesPending() = runTest {
+        val laptop = OpenCodeServer(url = "http://192.168.1.20:4096", username = "opencode", password = "a")
+        val studio = OpenCodeServer(url = "http://10.0.0.4:4096", username = "opencode", password = "b")
+        save(laptop)
+        saveAll(listOf(laptop, studio))
+        val state = connected(laptop).copy(
+            home = pendingHome(laptop).copy(switchingTo = studio),
+            connection = AppFeature.State.Connection.Connecting,
+            connectionAttempt = AppFeature.ConnectionAttempt(id = 1, server = studio, switchesBack = true),
+        )
+        val store = store(state)
+        store.exhaustive = false
+        store.send(AppFeature.Action.HealthResponse(1, Result.success(studio)))
+        assertEquals(laptop, store.state.home?.server)
+        assertEquals(laptop, savedServer)
+        assertEquals(listOf(laptop, studio), savedServers)
+        assertNull(store.state.connectionAttempt)
+        store.finish()
+    }
+
+    @Test
+    fun pendingAutomationDoesNotQueueRequestsForAnotherServer() {
+        val laptop = OpenCodeServer(url = "http://192.168.1.20:4096", username = "opencode", password = "a")
+        val studio = OpenCodeServer(url = "http://10.0.0.4:4096", username = "opencode", password = "b")
+        save(laptop)
+        saveAll(listOf(laptop, studio))
+        val state = connected(laptop).copy(home = pendingHome(laptop))
+        val destination = NotificationDestination(serverKey = studio.persistenceID, sessionID = "ses_studio")
+        val notification = AppFeature().reduce(state, AppFeature.Action.NotificationOpened(destination))
+        assertEquals(state, notification.state)
+        assertNull(notification.state.pendingNotification)
+
+        val systemAction = SystemAction(
+            serverKey = SessionDirectory.serverKey(studio.persistenceID),
+            destination = SystemAction.Destination.Session("ses_studio"),
+        )
+        val system = AppFeature().reduce(state, AppFeature.Action.SystemActionReceived(systemAction))
+        assertEquals(state, system.state)
+        assertNull(system.state.pendingSystemAction)
+
+        val tapped = AppFeature().reduce(
+            state,
+            delegate(HomeFeature.DelegateAction.SessionOnServerTapped(studio, "ses_studio")),
+        )
+        assertEquals(state, tapped.state)
+        assertNull(tapped.state.pendingNotification)
+    }
+
+    @Test
+    fun pendingAutomationRetainsAndDeliversQueuedRequests() {
+        val laptop = OpenCodeServer(url = "http://192.168.1.20:4096", username = "opencode", password = "a")
+        val session = OpenCodeSession(
+            id = "ses_1",
+            serverTitle = "Build",
+            projectID = "project",
+            directory = "/work/repo",
+            updatedAt = Instant.EPOCH,
+        )
+        save(laptop)
+        saveAll(listOf(laptop))
+        val pending = pendingHome(laptop)
+        val settings = requireNotNull(pending.settings)
+        val automations = requireNotNull(settings.automations).copy(
+            uncertainOperation = AutomationsFeature.UncertainOperation(token = 1, reconciling = false, reconciled = true),
+        )
+        val state = connected(laptop).copy(
+            home = pending.copy(settings = settings.copy(automations = automations), sessions = listOf(session)),
+        )
+        val destination = NotificationDestination(serverKey = laptop.persistenceID, sessionID = session.id)
+        val notification = AppFeature().reduce(state, AppFeature.Action.NotificationOpened(destination))
+        assertEquals(destination, notification.state.pendingNotification)
+
+        val systemAction = SystemAction(
+            serverKey = SessionDirectory.serverKey(laptop.persistenceID),
+            destination = SystemAction.Destination.Session(session.id),
+        )
+        val queued = AppFeature().reduce(notification.state, AppFeature.Action.SystemActionReceived(systemAction))
+        assertEquals(systemAction, queued.state.pendingSystemAction)
+
+        val reading = queued.state.copy(
+            notificationReadAttempt = 1,
+            notificationReadDestination = destination,
+            systemReadAttempt = 1,
+            systemReadSessionID = session.id,
+            systemReadAction = systemAction,
+        )
+        val notificationLoaded = AppFeature().reduce(
+            reading,
+            AppFeature.Action.NotificationSessionLoaded(destination, Result.success(session), attempt = 1),
+        )
+        assertEquals(destination, notificationLoaded.state.pendingNotification)
+        val systemLoaded = AppFeature().reduce(
+            notificationLoaded.state,
+            AppFeature.Action.SystemSessionLoaded(systemAction, session.id, Result.success(session), attempt = 1),
+        )
+        assertEquals(systemAction, systemLoaded.state.pendingSystemAction)
+
+        val acknowledged = AppFeature().reduce(
+            systemLoaded.state,
+            AppFeature.Action.Home(
+                HomeFeature.Action.SettingsScreen(
+                    PresentationAction.Presented(
+                        SettingsFeature.Action.Automations(AutomationsFeature.Action.AcknowledgeUncertainty),
+                    ),
+                ),
+            ),
+        )
+        assertNull(acknowledged.state.pendingNotification)
+        assertNull(acknowledged.state.pendingSystemAction)
+        assertTrue(acknowledged.effect !is Effect.None)
+    }
+
+    @Test
+    fun lateNotificationReadDoesNotRestoreConsumedOrReplacedRequest() {
+        val laptop = OpenCodeServer(url = "http://192.168.1.20:4096", username = "opencode", password = "a")
+        val session = OpenCodeSession(
+            id = "ses_1",
+            serverTitle = "Build",
+            projectID = "project",
+            directory = "/work/repo",
+            updatedAt = Instant.EPOCH,
+        )
+        save(laptop)
+        saveAll(listOf(laptop))
+        val destination = NotificationDestination(serverKey = laptop.persistenceID, sessionID = session.id)
+        val base = connected(laptop).copy(home = pendingHome(laptop))
+        val consumed = base.copy(notificationReadAttempt = 1)
+        val late = AppFeature().reduce(
+            consumed,
+            AppFeature.Action.NotificationSessionLoaded(destination, Result.success(session), attempt = 1),
+        )
+        assertEquals(consumed, late.state)
+        assertNull(late.state.pendingNotification)
+
+        val replaced = base.copy(pendingNotification = destination, notificationReadAttempt = 2)
+        val stale = AppFeature().reduce(
+            replaced,
+            AppFeature.Action.NotificationSessionLoaded(destination, Result.success(session), attempt = 1),
+        )
+        assertEquals(replaced, stale.state)
+        assertEquals(destination, stale.state.pendingNotification)
+
+        val other = destination.copy(sessionID = "ses_2")
+        val changed = base.copy(
+            pendingNotification = other,
+            notificationReadAttempt = 1,
+            notificationReadDestination = destination,
+        )
+        val completed = AppFeature().reduce(
+            changed,
+            AppFeature.Action.NotificationSessionLoaded(destination, Result.success(session), attempt = 1),
+        )
+        assertEquals(other, completed.state.pendingNotification)
+        assertNull(completed.state.notificationReadDestination)
+    }
+
+    @Test
+    fun lateSystemReadDoesNotRestoreConsumedOrReplacedRequest() {
+        val laptop = OpenCodeServer(url = "http://192.168.1.20:4096", username = "opencode", password = "a")
+        val session = OpenCodeSession(
+            id = "ses_1",
+            serverTitle = "Build",
+            projectID = "project",
+            directory = "/work/repo",
+            updatedAt = Instant.EPOCH,
+        )
+        save(laptop)
+        saveAll(listOf(laptop))
+        val action = SystemAction(
+            serverKey = SessionDirectory.serverKey(laptop.persistenceID),
+            destination = SystemAction.Destination.Session(session.id),
+        )
+        val base = connected(laptop).copy(home = pendingHome(laptop))
+        val consumed = base.copy(systemReadAttempt = 1)
+        val late = AppFeature().reduce(
+            consumed,
+            AppFeature.Action.SystemSessionLoaded(action, session.id, Result.success(session), attempt = 1),
+        )
+        assertEquals(consumed, late.state)
+        assertNull(late.state.pendingSystemAction)
+
+        val replaced = base.copy(pendingSystemAction = action, systemReadAttempt = 2)
+        val stale = AppFeature().reduce(
+            replaced,
+            AppFeature.Action.SystemSessionLoaded(action, session.id, Result.success(session), attempt = 1),
+        )
+        assertEquals(replaced, stale.state)
+        assertEquals(action, stale.state.pendingSystemAction)
+    }
+
+    @Test
+    fun systemResponseWithoutHomeClearsItsReadMarker() {
+        val laptop = OpenCodeServer(url = "http://192.168.1.20:4096", username = "opencode", password = "a")
+        val session = OpenCodeSession(
+            id = "ses_1",
+            serverTitle = "Build",
+            projectID = "project",
+            directory = "/work/repo",
+            updatedAt = Instant.EPOCH,
+        )
+        val action = SystemAction(
+            serverKey = SessionDirectory.serverKey(laptop.persistenceID),
+            destination = SystemAction.Destination.Session(session.id),
+        )
+        val state = connected(laptop).copy(
+            home = null,
+            pendingSystemAction = action,
+            systemReadAttempt = 1,
+            systemReadSessionID = session.id,
+            systemReadAction = action,
+        )
+        val reduced = AppFeature().reduce(
+            state,
+            AppFeature.Action.SystemSessionLoaded(action, session.id, Result.success(session), attempt = 1),
+        )
+        assertEquals(state.copy(systemReadSessionID = null, systemReadAction = null), reduced.state)
+    }
+
+    @Test
+    fun repeatedSystemRouteReusesActiveSessionRead() {
+        val laptop = OpenCodeServer(url = "http://192.168.1.20:4096", username = "opencode", password = "a")
+        val session = OpenCodeSession(
+            id = "ses_1",
+            serverTitle = "Build",
+            projectID = "project",
+            directory = "/work/repo",
+            updatedAt = Instant.EPOCH,
+        )
+        save(laptop)
+        saveAll(listOf(laptop))
+        val action = SystemAction(
+            serverKey = SessionDirectory.serverKey(laptop.persistenceID),
+            destination = SystemAction.Destination.Session(session.id),
+        )
+        val state = connected(laptop).copy(pendingSystemAction = action)
+        val first = withDependencies({ this[OpenCodeClient] = OpenCodeClient.testValue }) {
+            AppFeature().routeSystemAction(action, state)
+        }
+        val repeated = withDependencies({ this[OpenCodeClient] = OpenCodeClient.testValue }) {
+            AppFeature().routeSystemAction(action, first.state)
+        }
+        assertEquals(1, first.state.systemReadAttempt)
+        assertEquals(session.id, first.state.systemReadSessionID)
+        assertEquals(first.state, repeated.state)
+        assertEquals(1, repeated.state.systemReadAttempt)
+        assertTrue(repeated.effect is Effect.None)
+    }
+
+    @Test
+    fun repeatedNotificationReadReusesActiveDestination() {
+        val laptop = OpenCodeServer(url = "http://192.168.1.20:4096", username = "opencode", password = "a")
+        val destination = NotificationDestination(serverKey = laptop.persistenceID, sessionID = "ses_1")
+        save(laptop)
+        saveAll(listOf(laptop))
+        val state = connected(laptop)
+        val first = withDependencies({ this[OpenCodeClient] = OpenCodeClient.testValue }) {
+            AppFeature().reduce(state, AppFeature.Action.NotificationOpened(destination))
+        }
+        val repeated = withDependencies({ this[OpenCodeClient] = OpenCodeClient.testValue }) {
+            AppFeature().reduce(first.state, AppFeature.Action.NotificationOpened(destination))
+        }
+        assertEquals(1, first.state.notificationReadAttempt)
+        assertEquals(destination, first.state.notificationReadDestination)
+        assertEquals(first.state, repeated.state)
+        assertEquals(1, repeated.state.notificationReadAttempt)
+        assertTrue(repeated.effect is Effect.None)
+    }
+
+    @Test
+    fun changingSystemRequestDuringSwitchInvalidatesSameSessionReadOnOtherServer() {
+        val laptop = OpenCodeServer(url = "http://192.168.1.20:4096", username = "opencode", password = "a")
+        val studio = OpenCodeServer(url = "http://10.0.0.4:4096", username = "opencode", password = "b")
+        val sessionID = "ses_1"
+        save(laptop)
+        saveAll(listOf(laptop, studio))
+        val actionA = SystemAction(
+            serverKey = SessionDirectory.serverKey(laptop.persistenceID),
+            destination = SystemAction.Destination.Session(sessionID),
+        )
+        val actionB = SystemAction(
+            serverKey = SessionDirectory.serverKey(studio.persistenceID),
+            destination = SystemAction.Destination.Session(sessionID),
+        )
+        val state = connected(laptop).copy(
+            home = home(laptop).copy(switchingTo = studio),
+            connection = AppFeature.State.Connection.Connecting,
+            connectionAttempt = AppFeature.ConnectionAttempt(id = 1, server = studio, switchesBack = true),
+            pendingSystemAction = actionA,
+            systemReadAttempt = 1,
+            systemReadSessionID = sessionID,
+            systemReadAction = actionA,
+        )
+        val invalidated = AppFeature().reduce(state, AppFeature.Action.SystemActionReceived(actionB))
+        assertEquals(actionB, invalidated.state.pendingSystemAction)
+        assertNull(invalidated.state.systemReadSessionID)
+        assertNull(invalidated.state.systemReadAction)
+
+        val ready = invalidated.state.copy(
+            home = home(studio),
+            connection = AppFeature.State.Connection.Connected,
+            connectionAttempt = null,
+        )
+        val routed = withDependencies({ this[OpenCodeClient] = OpenCodeClient.testValue }) {
+            AppFeature().routeSystemAction(actionB, ready)
+        }
+        assertEquals(2, routed.state.systemReadAttempt)
+        assertEquals(sessionID, routed.state.systemReadSessionID)
+        assertEquals(actionB, routed.state.systemReadAction)
+    }
+
+    @Test
+    fun connectingInvalidatesPreservedReads() {
+        val laptop = OpenCodeServer(url = "http://192.168.1.20:4096", username = "opencode", password = "a")
+        val studio = OpenCodeServer(url = "http://10.0.0.4:4096", username = "opencode", password = "b")
+        val session = OpenCodeSession(
+            id = "ses_1",
+            serverTitle = "Build",
+            projectID = "project",
+            directory = "/work/repo",
+            updatedAt = Instant.EPOCH,
+        )
+        val destination = NotificationDestination(serverKey = laptop.persistenceID, sessionID = session.id)
+        val action = SystemAction(
+            serverKey = SessionDirectory.serverKey(studio.persistenceID),
+            destination = SystemAction.Destination.Session(session.id),
+        )
+        save(laptop)
+        saveAll(listOf(laptop, studio))
+        val state = connected(laptop).copy(
+            pendingNotification = destination,
+            notificationReadAttempt = 1,
+            notificationReadDestination = destination,
+            pendingSystemAction = action,
+            systemReadAttempt = 1,
+            systemReadSessionID = session.id,
+            systemReadAction = action,
+        )
+        val connected = withDependencies({
+            this[ServerLinkClient] = ServerLinkClient.testValue
+            this[LocalNetworkPermission] = LocalNetworkPermission(isGranted = { true }, openSettings = {})
+        }) {
+            AppFeature().connect(state.load(studio), preservingPending = true)
+        }
+        assertEquals(destination, connected.state.pendingNotification)
+        assertEquals(action, connected.state.pendingSystemAction)
+        assertNull(connected.state.notificationReadDestination)
+        assertNull(connected.state.systemReadSessionID)
+        assertNull(connected.state.systemReadAction)
+
+        val lateNotification = AppFeature().reduce(
+            connected.state,
+            AppFeature.Action.NotificationSessionLoaded(destination, Result.success(session), attempt = 1),
+        )
+        assertEquals(connected.state, lateNotification.state)
+        val lateSystem = AppFeature().reduce(
+            connected.state,
+            AppFeature.Action.SystemSessionLoaded(action, session.id, Result.success(session), attempt = 1),
+        )
+        assertEquals(connected.state, lateSystem.state)
+    }
+
+    @Test
+    fun switchBackRestartsPreservedReads() {
+        val laptop = OpenCodeServer(url = "http://192.168.1.20:4096", username = "opencode", password = "a")
+        val studio = OpenCodeServer(url = "http://10.0.0.4:4096", username = "opencode", password = "b")
+        val session = OpenCodeSession(
+            id = "ses_1",
+            serverTitle = "Build",
+            projectID = "project",
+            directory = "/work/repo",
+            updatedAt = Instant.EPOCH,
+        )
+        save(laptop)
+        saveAll(listOf(laptop, studio))
+        val destination = NotificationDestination(serverKey = laptop.persistenceID, sessionID = session.id)
+        val action = SystemAction(
+            serverKey = SessionDirectory.serverKey(laptop.persistenceID),
+            destination = SystemAction.Destination.Session(session.id),
+        )
+        val state = connected(laptop).copy(
+            home = home(laptop).copy(switchingTo = studio),
+            connection = AppFeature.State.Connection.Connecting,
+            connectionAttempt = AppFeature.ConnectionAttempt(id = 1, server = studio, switchesBack = true),
+            pendingNotification = destination,
+            notificationReadAttempt = 1,
+            notificationReadDestination = destination,
+            pendingSystemAction = action,
+            systemReadAttempt = 1,
+            systemReadSessionID = session.id,
+            systemReadAction = action,
+        )
+        val reduced = withDependencies({ this[OpenCodeClient] = OpenCodeClient.testValue }) {
+            AppFeature().reduce(state, AppFeature.Action.ServerSwitchTimedOut(1))
+        }
+        assertEquals(destination, reduced.state.pendingNotification)
+        assertEquals(action, reduced.state.pendingSystemAction)
+        assertEquals(2, reduced.state.notificationReadAttempt)
+        assertEquals(destination, reduced.state.notificationReadDestination)
+        assertEquals(2, reduced.state.systemReadAttempt)
+        assertEquals(session.id, reduced.state.systemReadSessionID)
+        assertTrue(reduced.effect !is Effect.None)
+    }
+
+    @Test
+    fun switchBackDeliversPreservedRequestForOriginalServer() {
+        val laptop = OpenCodeServer(url = "http://192.168.1.20:4096", username = "opencode", password = "a")
+        val studio = OpenCodeServer(url = "http://10.0.0.4:4096", username = "opencode", password = "b")
+        val session = OpenCodeSession(
+            id = "ses_1",
+            serverTitle = "Build",
+            projectID = "project",
+            directory = "/work/repo",
+            updatedAt = Instant.EPOCH,
+        )
+        save(laptop)
+        saveAll(listOf(laptop, studio))
+        val action = SystemAction(
+            serverKey = SessionDirectory.serverKey(laptop.persistenceID),
+            destination = SystemAction.Destination.Session(session.id),
+        )
+        val state = connected(laptop).copy(
+            home = home(laptop).copy(switchingTo = studio, sessions = listOf(session)),
+            connection = AppFeature.State.Connection.Connecting,
+            connectionAttempt = AppFeature.ConnectionAttempt(id = 1, server = studio, switchesBack = true),
+            pendingSystemAction = action,
+        )
+        val reduced = AppFeature().reduce(state, AppFeature.Action.ServerSwitchTimedOut(1))
+        assertNull(reduced.state.home?.switchingTo)
+        assertNull(reduced.state.pendingSystemAction)
+        assertTrue(reduced.effect !is Effect.None)
     }
 
     @Test

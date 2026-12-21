@@ -238,16 +238,15 @@ class AutomationsFeature : Reducer<AutomationsFeature.State, AutomationsFeature.
         Action.AcknowledgeUncertainty -> {
             val uncertain = state.uncertainOperation
             if (uncertain?.reconciled != true) return Reduced(state)
-            Reduced(
-                state.copy(
-                    uncertainOperation = null,
-                    mutationError = null,
-                    editor = null,
-                    selectedID = null,
-                    confirmRunID = null,
-                    confirmDeleteID = null,
-                ),
+            val next = state.copy(
+                uncertainOperation = null,
+                mutationError = null,
+                editor = null,
+                selectedID = null,
+                confirmRunID = null,
+                confirmDeleteID = null,
             )
+            Reduced(next, schedulePoll(next))
         }
     }
 
@@ -280,7 +279,7 @@ class AutomationsFeature : Reducer<AutomationsFeature.State, AutomationsFeature.
                     readSequence = readSequence,
                 ),
             )
-        }.cancellable(LoadID, cancelInFlight = true)
+        }.cancellable(LoadID, cancelInFlight = false)
         return Reduced(next, read)
     }
 
@@ -516,6 +515,13 @@ class AutomationsFeature : Reducer<AutomationsFeature.State, AutomationsFeature.
         editor.expiresChanged && editor.expires.trim() != original?.expiresAt?.toString().orEmpty()
 
     private fun validate(state: State, editor: Editor): String? {
+        val original = editor.automationID?.let(state::automation)
+        if (editor.automationID != null && original == null) {
+            return localized(R.string.settings_automations_load_failed)
+        }
+        if (original?.canEdit == false) {
+            return localized(R.string.settings_automations_read_only)
+        }
         if (editor.name.isBlank()) return localized(R.string.settings_automations_error_name)
         if (!validTriggerValue(editor.triggerType, editor.triggerValue.trim())) {
             return localized(R.string.settings_automations_error_trigger)
@@ -524,7 +530,6 @@ class AutomationsFeature : Reducer<AutomationsFeature.State, AutomationsFeature.
         if (editor.targetSessionID.isNullOrBlank()) return localized(R.string.settings_automations_error_session)
         if (!automationTargetIsValid(state, editor)) return localized(R.string.settings_automations_error_session)
         val target = state.sessions.firstOrNull { it.id == editor.targetSessionID }
-        val original = editor.automationID?.let(state::automation)
         val directory = original?.directory ?: target?.directory
         if (directory.isNullOrBlank()) return localized(R.string.settings_automations_error_directory)
         if (editor.timezone.isNotBlank()) {
@@ -616,7 +621,7 @@ class AutomationsFeature : Reducer<AutomationsFeature.State, AutomationsFeature.
         if (shouldReconcile(error as? OpenCodeClientError)) {
             return reconcile(next.copy(uncertainOperation = UncertainOperation(action.attempt, editor?.automationID)), action.attempt)
         }
-        return Reduced(next)
+        return Reduced(next, schedulePoll(next))
     }
 
     private fun startMutation(state: State, id: String, operation: Mutation): Reduced<State, Action> {
@@ -684,7 +689,7 @@ class AutomationsFeature : Reducer<AutomationsFeature.State, AutomationsFeature.
         if (shouldReconcile(error as? OpenCodeClientError)) {
             return reconcile(next.copy(uncertainOperation = UncertainOperation(action.attempt, action.id)), action.attempt)
         }
-        return Reduced(next)
+        return Reduced(next, schedulePoll(next))
     }
 
     private fun shouldReconcile(error: OpenCodeClientError?): Boolean {
@@ -737,8 +742,9 @@ class AutomationsFeature : Reducer<AutomationsFeature.State, AutomationsFeature.
 internal fun automationTargetIsValid(state: AutomationsFeature.State, editor: AutomationsFeature.Editor): Boolean {
     val targetID = editor.targetSessionID ?: return false
     if (targetID.isBlank()) return false
-    val target = state.sessions.firstOrNull { it.id == targetID }
     val original = editor.automationID?.let(state::automation)
+    if (editor.automationID != null && (original == null || !original.canEdit)) return false
+    val target = state.sessions.firstOrNull { it.id == targetID }
     if (target == null) return original?.targetSessionID == targetID
     return original == null || target.projectID == original.projectID
 }

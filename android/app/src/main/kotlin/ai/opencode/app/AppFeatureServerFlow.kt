@@ -9,6 +9,7 @@ import ai.opencode.core.store.cancellable
 import ai.opencode.feature.drawer.HomeFeature
 import ai.opencode.feature.drawer.ServerSwitchNote
 import ai.opencode.feature.session.ServerFlowTunables
+import ai.opencode.feature.system.SessionDirectory
 import ai.opencode.server.OpenCodeClientError
 import ai.opencode.server.OpenCodeServer
 import ai.opencode.server.friendlyName
@@ -72,11 +73,20 @@ internal fun switchBack(state: AppFeature.State, after: OpenCodeClientError): Re
 internal fun switchBack(state: AppFeature.State, reason: ServerSwitchNote.Reason?): Reduced<AppFeature.State, AppFeature.Action> {
     val home = state.home ?: return Reduced(state)
     val target = home.switchingTo ?: return Reduced(state)
+    val pendingNotification = state.pendingNotification?.takeIf { it.serverKey != target.persistenceID }
+    val targetKey = SessionDirectory.serverKey(target.persistenceID)
+    val pendingSystemAction = state.pendingSystemAction?.takeIf {
+        it.serverKey != targetKey && it.serverKey != target.persistenceID
+    }
     var next = state.copy(
         connectionAttempt = null,
         connection = AppFeature.State.Connection.Connected,
         returnServer = null,
-        pendingNotification = state.pendingNotification?.takeIf { it.serverKey != target.persistenceID },
+        pendingNotification = pendingNotification,
+        notificationReadDestination = null,
+        pendingSystemAction = pendingSystemAction,
+        systemReadSessionID = null,
+        systemReadAction = null,
     ).load(home.server)
     // The target's health check remembered it as the server to reopen.
     if (next.savedServer.value?.persistenceID != home.server.persistenceID) next.savedServer.set(home.server)
@@ -91,6 +101,14 @@ internal fun switchBack(state: AppFeature.State, reason: ServerSwitchNote.Reason
     next = next.copy(home = kept)
     return Reduced(
         next,
-        Effect.cancel(listOf(AppFeature.CancelID.Health, AppFeature.CancelID.Home, AppFeature.CancelID.SwitchTimeout)),
+        Effect.cancel(
+            listOf(
+                AppFeature.CancelID.Health,
+                AppFeature.CancelID.Home,
+                AppFeature.CancelID.Notification,
+                AppFeature.CancelID.SystemSession,
+                AppFeature.CancelID.SwitchTimeout,
+            ),
+        ),
     )
 }

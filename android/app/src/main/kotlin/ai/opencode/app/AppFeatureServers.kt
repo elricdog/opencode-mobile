@@ -117,7 +117,15 @@ internal fun cancelConnection(
     state: AppFeature.State,
     connection: AppFeature.State.Connection = AppFeature.State.Connection.Picking,
 ): Reduced<AppFeature.State, AppFeature.Action> = Reduced(
-    state.copy(connection = connection, connectionAttempt = null, pendingNotification = null, pendingSystemAction = null),
+    state.copy(
+        connection = connection,
+        connectionAttempt = null,
+        pendingNotification = null,
+        pendingSystemAction = null,
+        notificationReadDestination = null,
+        systemReadSessionID = null,
+        systemReadAction = null,
+    ),
     Effect.cancel(
         listOf(
             AppFeature.CancelID.Health, AppFeature.CancelID.Home, AppFeature.CancelID.Notification,

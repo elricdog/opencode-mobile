@@ -609,10 +609,11 @@ private fun AutomationSessionPicker(
     send: (AutomationsFeature.Action) -> Unit,
 ) {
     val original = editor.automationID?.let(state::automation)
-    val available = if (original == null) {
-        state.sessions
-    } else {
-        state.sessions.filter { it.projectID == original.projectID }
+    val canEditOriginal = editor.automationID == null || original?.canEdit == true
+    val available = when {
+        !canEditOriginal -> emptyList()
+        original == null -> state.sessions
+        else -> state.sessions.filter { it.projectID == original.projectID }
     }
     val options = available.map { session ->
         SettingsMenuOption(session.id, session.title, session.directory)
