@@ -189,6 +189,8 @@
     <string name="composer_dictation_audio_unavailable">El dictado no pudo iniciar una sesión de audio.</string>
     <string name="composer_dictation_recognizer_failed">No se pudo transcribir el dictado (error %1$d)</string>
     <string name="composer_dictation_serveria_key_missing">Añade tu clave de ServerIA en Configuración › Voz para dictar.</string>
+    <string name="composer_dictation_serveria_listening">Escuchando… transcribiendo con ServerIA</string>
+    <string name="composer_dictation_serveria_transcribing">Transcribiendo con ServerIA…</string>
 
     <!-- File attachments -->
     <string name="composer_file_uploading_description">Cargando, %1$s</string>

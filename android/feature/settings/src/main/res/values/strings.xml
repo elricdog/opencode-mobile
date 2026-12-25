@@ -329,6 +329,13 @@
     <string name="settings_voice_key_missing">Missing</string>
     <string name="settings_voice_preview_disabled_hint">Add your %1$s key to preview voices</string>
 
+    <!-- Voice > ServerIA (dictation STT and read-aloud TTS) -->
+    <string name="settings_voice_serveria_header">ServerIA</string>
+    <string name="settings_voice_serveria_footer">Dictation and reading replies aloud use ServerIA’s voice.</string>
+    <string name="settings_voice_serveria_key_row">ServerIA Key</string>
+    <string name="settings_voice_serveria_edit_key_label">Edit your ServerIA key</string>
+    <string name="settings_voice_serveria_key_placeholder">ServerIA API key</string>
+
     <!-- Voice › Voice Picker -->
     <string name="settings_voice_picker_add_key_footer">Add your %1$s key to preview voices.</string>
     <string name="settings_voice_picker_unavailable_footer">%1$s isn’t available on %2$s, so calls use %3$s.</string>

@@ -80,6 +80,9 @@ object SharedKeys {
     /** Your own xAI key for Grok Voice calls; never sent to the OpenCode server. */
     val xaiAPIKey = SharedKey.keychain<String?>("xai-api-key", null)
 
+    /** Your own ServerIA key for its OpenAI-compatible voice (STT/TTS); sent only to ServerIA, never to the OpenCode server. */
+    val serverAIAPIKey = SharedKey.keychain<String?>("serveria-api-key", null)
+
     /** The random key that owns this phone's uploaded voice calls; whoever has it can view them. Made on first upload. */
     val developerModeOwner = SharedKey.keychain<String?>("voice-call-upload-owner", null)
 

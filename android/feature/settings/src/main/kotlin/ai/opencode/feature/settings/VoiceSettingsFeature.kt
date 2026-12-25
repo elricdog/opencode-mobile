@@ -54,6 +54,8 @@ class VoiceSettingsFeature : Reducer<VoiceSettingsFeature.State, VoiceSettingsFe
         val keyVerificationError: String? = null,
         val previewingVoice: CallVoice? = null,
         val previewError: String? = null,
+        val isEditingServerIAKey: Boolean = false,
+        val revealsServerIAKey: Boolean = false,
     ) {
         val serverVoiceSupportByServer: Map<String, ServerVoiceSupport> get() = shared(VoiceSharedKeys.serverVoiceSupportByServer).value
         val savedServer: OpenCodeServer? get() = shared(ServerSharedKeys.savedServer).value
@@ -72,7 +74,11 @@ class VoiceSettingsFeature : Reducer<VoiceSettingsFeature.State, VoiceSettingsFe
         val raiseToTalk: Boolean get() = shared(SharedKeys.raiseToTalk).value
         val openAIAPIKey: String? get() = shared(SharedKeys.openAIAPIKey).value
         val xaiAPIKey: String? get() = shared(SharedKeys.xaiAPIKey).value
+        val serverAIAPIKey: String? get() = shared(SharedKeys.serverAIAPIKey).value
         val verifiedKeyFingerprint: String? get() = shared(SharedKeys.verifiedVoiceKeyFingerprint).value
+
+        /** Whether a ServerIA key is stored; dictation and reading replies aloud both need one. */
+        val hasServerIAKey: Boolean get() = serverAIAPIKey.orEmpty().trim().isNotEmpty()
 
         val activeProvider: VoiceProvider get() = voiceEngine.provider
         /** The model alone while Voice Provider names who runs it. */
@@ -129,6 +135,9 @@ class VoiceSettingsFeature : Reducer<VoiceSettingsFeature.State, VoiceSettingsFe
         data object KeyRowTapped : Action
         data class ApiKeyEdited(val value: String) : Action
         data object ToggleRevealKeyTapped : Action
+        data object ServerIAKeyRowTapped : Action
+        data class ServerIAAPIKeyEdited(val value: String) : Action
+        data object ToggleServerIARevealTapped : Action
         data object VerifyKeyTapped : Action
         data class KeyVerificationFinished(val key: String, val model: String, val result: Result<String>) : Action
         data class CallVoiceSelected(val voice: CallVoice) : Action
@@ -213,6 +222,19 @@ class VoiceSettingsFeature : Reducer<VoiceSettingsFeature.State, VoiceSettingsFe
             }
         is Action.ApiKeyEdited -> apiKeyEdited(state, action.value)
         Action.ToggleRevealKeyTapped -> Reduced(state.copy(revealsKey = !state.revealsKey))
+        Action.ServerIAKeyRowTapped ->
+            Reduced(
+                state.copy(
+                    isEditingServerIAKey = !state.isEditingServerIAKey,
+                    revealsServerIAKey = if (state.isEditingServerIAKey) false else state.revealsServerIAKey,
+                ),
+            )
+        is Action.ServerIAAPIKeyEdited -> {
+            val saved = action.value.trim().ifEmpty { null }
+            if (state.serverAIAPIKey != saved) shared(SharedKeys.serverAIAPIKey).set(saved)
+            Reduced(state)
+        }
+        Action.ToggleServerIARevealTapped -> Reduced(state.copy(revealsServerIAKey = !state.revealsServerIAKey))
         Action.VerifyKeyTapped ->
             if (state.activeAPIKey.isEmpty() || state.isCheckingKey) {
                 Reduced(state)

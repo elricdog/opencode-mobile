@@ -189,6 +189,8 @@
     <string name="composer_dictation_audio_unavailable">El dictat no ha pogut iniciar una sessió d\'àudio.</string>
     <string name="composer_dictation_recognizer_failed">No s\'ha pogut transcriure el dictat (error %1$d)</string>
     <string name="composer_dictation_serveria_key_missing">Afegeix la teva clau de ServerIA a Configuració › Veu per dictar.</string>
+    <string name="composer_dictation_serveria_listening">S\'escolta… transcrivint amb ServerIA</string>
+    <string name="composer_dictation_serveria_transcribing">Transcrivint amb ServerIA…</string>
 
     <!-- File attachments -->
     <string name="composer_file_uploading_description">S\'està pujant, %1$s</string>

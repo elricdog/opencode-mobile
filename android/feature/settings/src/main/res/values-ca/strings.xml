@@ -327,6 +327,13 @@
     <string name="settings_voice_key_missing">Falta</string>
     <string name="settings_voice_preview_disabled_hint">Afegeix la teva tecla de %1$s per escoltar les veus</string>
 
+    <!-- Voice > ServerIA (dictation STT and read-aloud TTS) -->
+    <string name="settings_voice_serveria_header">ServerIA</string>
+    <string name="settings_voice_serveria_footer">La dictació i la lectura de respostes en veu alta fan servir la veu de ServerIA.</string>
+    <string name="settings_voice_serveria_key_row">Clau ServerIA</string>
+    <string name="settings_voice_serveria_edit_key_label">Edita la teva clau ServerIA</string>
+    <string name="settings_voice_serveria_key_placeholder">Clau API de ServerIA</string>
+
     <!-- Voice › Voice Picker -->
     <string name="settings_voice_picker_add_key_footer">Afegeix la teva tecla de %1$s per escoltar les veus.</string>
     <string name="settings_voice_picker_unavailable_footer">%1$s no està disponible a %2$s, així que les trucades fan servir %3$s.</string>

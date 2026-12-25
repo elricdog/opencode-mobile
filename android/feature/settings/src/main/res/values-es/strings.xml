@@ -327,6 +327,13 @@
     <string name="settings_voice_key_missing">Falta</string>
     <string name="settings_voice_preview_disabled_hint">Añade tu clave de %1$s para probar las voces</string>
 
+    <!-- Voice > ServerIA (dictation STT and read-aloud TTS) -->
+    <string name="settings_voice_serveria_header">ServerIA</string>
+    <string name="settings_voice_serveria_footer">El dictado y la lectura de respuestas en voz alta usan la voz de ServerIA.</string>
+    <string name="settings_voice_serveria_key_row">Clave ServerIA</string>
+    <string name="settings_voice_serveria_edit_key_label">Edita tu clave ServerIA</string>
+    <string name="settings_voice_serveria_key_placeholder">Clave API de ServerIA</string>
+
     <!-- Voice › Voice Picker -->
     <string name="settings_voice_picker_add_key_footer">Añade tu clave de %1$s para probar las voces.</string>
     <string name="settings_voice_picker_unavailable_footer">%1$s no está disponible en %2$s, así que las llamadas usan %3$s.</string>
