@@ -87,6 +87,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -327,12 +328,22 @@ private fun ConnectionView(store: StoreOf<AppFeature.State, AppFeature.Action>) 
                 ) {
                     val intro: @Composable () -> Unit = {
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Image(
-                                painter = painterResource(R.drawable.opencode_wordmark),
-                                contentDescription = "OpenCode",
-                                modifier = Modifier.size(width = 200.dp, height = 36.dp),
-                                alignment = Alignment.CenterStart,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Image(
+                                    painter = painterResource(CoreR.drawable.ic_smi_mark),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(28.dp),
+                                    colorFilter = ColorFilter.tint(OpenCodeTheme.colors.text),
+                                )
+                                Text(
+                                    "SMIOpenCode",
+                                    style = OpenCodeTextStyles.headline,
+                                    color = OpenCodeTheme.colors.text,
+                                )
+                            }
                             Text(
                                 stringResource(R.string.app_connection_intro_returning),
                                 style = OpenCodeTextStyles.body,

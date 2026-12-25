@@ -3,6 +3,7 @@ package ai.opencode.feature.system.liveactivity
 import ai.opencode.core.strings.localized
 import ai.opencode.core.ui.SFSymbol
 import ai.opencode.feature.system.R
+import ai.opencode.core.R as CoreR
 import ai.opencode.feature.system.notifications.SystemNotificationChannels
 import android.app.Notification
 import android.app.PendingIntent
@@ -60,7 +61,7 @@ object LiveUpdateNotifications {
         val call = CallDisplay(content)
         val ended = call.state == VoiceCallActivityAttributes.ContentState.Phase.Ended
         val builder = NotificationCompat.Builder(context, SystemNotificationChannels.VOICE_CALL)
-            .setSmallIcon(R.drawable.ic_opencode_mark)
+            .setSmallIcon(CoreR.drawable.ic_smi_mark)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
@@ -80,7 +81,7 @@ object LiveUpdateNotifications {
         if (!ended) {
             val progress = NotificationCompat.ProgressStyle()
                 .setStyledByProgress(false)
-                .setProgressStartIcon(IconCompat.createWithResource(context, R.drawable.ic_opencode_mark))
+                .setProgressStartIcon(IconCompat.createWithResource(context, CoreR.drawable.ic_smi_mark))
             if (call.timerStart == null) {
                 progress.setProgressIndeterminate(true)
             } else {

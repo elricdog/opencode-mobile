@@ -1,5 +1,6 @@
 package ai.opencode.feature.system.widgets.home
 
+import ai.opencode.core.R as CoreR
 import ai.opencode.core.sharing.shared
 import ai.opencode.core.strings.localized
 import ai.opencode.core.ui.AppTheme
@@ -215,7 +216,7 @@ fun HomeWidgetHeader(
 ) {
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Image(
-            provider = ImageProvider(R.drawable.ic_opencode_mark),
+            provider = ImageProvider(CoreR.drawable.ic_smi_mark),
             contentDescription = null,
             modifier = GlanceModifier.size(16.dp),
             colorFilter = ColorFilter.tint(homeWidgetColors.text),
@@ -287,15 +288,19 @@ fun HomeWidgetCode(text: String, modifier: GlanceModifier = GlanceModifier, maxL
     }
 }
 
-/** The pixel wordmark, muted. */
+/** The SMIOpenCode mark and name, muted. */
 @Composable
 fun HomeWidgetWordmark(width: Dp = 156.dp) {
-    Image(
-        provider = ImageProvider(R.drawable.ic_opencode_wordmark),
-        contentDescription = null,
-        modifier = GlanceModifier.size(width, width * 7 / 39),
-        colorFilter = ColorFilter.tint(ColorProvider(day = Color(0xFFD2D2D2), night = Color(0xFF4E4E4E))),
-    )
+    Row(modifier = GlanceModifier.width(width), verticalAlignment = Alignment.CenterVertically) {
+        Image(
+            provider = ImageProvider(CoreR.drawable.ic_smi_mark),
+            contentDescription = null,
+            modifier = GlanceModifier.size(20.dp),
+            colorFilter = ColorFilter.tint(ColorProvider(day = Color(0xFFD2D2D2), night = Color(0xFF4E4E4E))),
+        )
+        Spacer(GlanceModifier.width(8.dp))
+        Text("SMIOpenCode", style = HomeWidgetText.title(), maxLines = 1)
+    }
 }
 
 /** The ring before "Working". It stands still: nothing spins on a home screen. */
