@@ -412,4 +412,29 @@
     <string name="settings_pairing_point_camera">Apunta la càmera al codi QR</string>
     <string name="settings_pairing_paste_link">Enganxa l\'enllaç d\'aparellament</string>
     <string name="settings_pairing_computer_hint">A l\'ordinador, obre Configuració → Aparellament d\'OpenCode, o executa %1$s en un terminal.</string>
+    <!-- SMIOpenCode fork: What's New entries for the fork's releases (1.1.4-1.1.9). -->
+    <string name="settings_whatsnew_entry_in_app_updates_title">Actualitzacions des de Configuració</string>
+    <string name="settings_whatsnew_entry_in_app_updates_summary">Quan hi ha una versió més nova del SMIOpenCode, apareix una fila sota la versió a Configuració; toca-la per baixar-la i instal·lar-la.</string>
+    <string name="settings_whatsnew_entry_in_app_updates_detail_1">La comprovació es fa en obrir Configuració i, si no tens connexió, es queda callada.</string>
+    <string name="settings_whatsnew_entry_in_app_updates_detail_2">La fila mostra el progrés de la baixada; després ho pren l\'instal·lador d\'Android amb la seva confirmació habitual.</string>
+    <string name="settings_whatsnew_entry_in_app_updates_example">Obre Configuració i, sota la versió, toca «Actualitza a …».</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_title">Posa en pausa i reordena els missatges en cua</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_summary">El full de missatges en cua ara posa en pausa o reprèn tota la cua, cada missatge per separat, i els reordena arrossegant-los.</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_detail_1">Arrossega la nansa d\'una fila o fes servir Puja, Baixa i Puja al començament del seu menú.</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_detail_2">Reordenar només reescriu el que ha canviat; una cua editada en un altre lloc es rebutja en lloc de barrejar-se.</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_example">Envia dos missatges mentre l\'agent treballa i després arrossega el segon damunt del primer.</string>
+    <string name="settings_whatsnew_entry_smi_mark_icons_title">La marca SMIOpenCode a tot arreu</string>
+    <string name="settings_whatsnew_entry_smi_mark_icons_summary">Les notificacions, els ginys i la pantalla de connexió ara porten la marca SMIOpenCode en lloc del glif original.</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_title">Dicta amb el ServerIA</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_summary">El dictat pot transcriure amb el Whisper del ServerIA en lloc del del dispositiu, amb avisos mentre processa.</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_detail_1">Afegeix la teva clau ServerIA a Configuració &gt; Veu per fer-la servir.</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_detail_2">Cada gravació mostra un avís mentre transcriu i quan el text arriba.</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_example">Dicta un missatge i mira arribar el text amb els seus avisos.</string>
+    <string name="settings_whatsnew_entry_remote_automations_title">Automatitzacions remotes</string>
+    <string name="settings_whatsnew_entry_remote_automations_summary">Una pantalla experimental de Configuració gestiona les automatitzacions del servidor: crea, edita, pausa, reprèn, executa i elimina automatitzacions temporals de prompts.</string>
+    <string name="settings_whatsnew_entry_remote_automations_detail_1">Desactivada per defecte; activa-la a Configuració &gt; Experimental per tenir-ne la fila a Configuració.</string>
+    <string name="settings_whatsnew_entry_remote_automations_detail_2">Les edicions s\'apliquen una vegada i es tornen a llegir si el resultat és ambigu; Shell, Code Mode i els desencadenadors d\'esdeveniments només es poden llegir.</string>
+    <string name="settings_whatsnew_entry_remote_automations_example">Activa-la, obre Automatitzacions i ne\'n pausa una.</string>
+    <string name="settings_whatsnew_entry_catalan_and_spanish_title">Català i espanyol</string>
+    <string name="settings_whatsnew_entry_catalan_and_spanish_summary">Les cadenes de l\'app ara són completes en català i espanyol; segueixen l\'idioma del sistema.</string>
 </resources>

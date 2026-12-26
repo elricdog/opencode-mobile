@@ -417,4 +417,29 @@
     <string name="settings_pairing_point_camera">Point your camera at the QR code</string>
     <string name="settings_pairing_paste_link">Paste Pairing Link</string>
     <string name="settings_pairing_computer_hint">On your computer, open OpenCode’s Settings → Pairing, or run %1$s in a terminal.</string>
+    <!-- SMIOpenCode fork: What's New entries for the fork's releases (1.1.4-1.1.9). -->
+    <string name="settings_whatsnew_entry_in_app_updates_title">Updates From Settings</string>
+    <string name="settings_whatsnew_entry_in_app_updates_summary">When a newer SMIOpenCode release is out, a row appears under the version in Settings; tap it to download and install.</string>
+    <string name="settings_whatsnew_entry_in_app_updates_detail_1">The check runs when you open Settings, and stays quiet when you\'re offline.</string>
+    <string name="settings_whatsnew_entry_in_app_updates_detail_2">The row shows the download\'s progress, then Android\'s installer takes over with its usual confirmation.</string>
+    <string name="settings_whatsnew_entry_in_app_updates_example">Open Settings and, under the version, tap “Update to …\u201d.</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_title">Pause and Reorder Queued Messages</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_summary">The queued-messages sheet now pauses or resumes the whole queue, each message on its own, and reorders them by dragging.</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_detail_1">Drag a row\'s handle, or use Move up, Move down and Move to top from its menu.</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_detail_2">Reordering only rewrites what changed; a queue edited elsewhere is refused instead of scrambled.</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_example">Send two messages while the agent works, then drag the second above the first.</string>
+    <string name="settings_whatsnew_entry_smi_mark_icons_title">The SMIOpenCode Mark Everywhere</string>
+    <string name="settings_whatsnew_entry_smi_mark_icons_summary">Notifications, widgets and the connection screen now wear the SMIOpenCode mark instead of the upstream glyph.</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_title">Dictate Through ServerIA</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_summary">Dictation can transcribe with ServerIA\'s Whisper instead of the device\'s, with toasts while it processes.</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_detail_1">Add your ServerIA key in Settings &gt; Voice to use it.</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_detail_2">Each recording shows a toast while it transcribes and when the text lands.</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_example">Dictate a message and watch the text arrive with its toasts.</string>
+    <string name="settings_whatsnew_entry_remote_automations_title">Remote Automations</string>
+    <string name="settings_whatsnew_entry_remote_automations_summary">An experimental Settings screen manages the server\'s automations: create, edit, pause, resume, run and delete temporary prompt automations.</string>
+    <string name="settings_whatsnew_entry_remote_automations_detail_1">Off by default; turn it on under Settings &gt; Experimental to get its row in Settings.</string>
+    <string name="settings_whatsnew_entry_remote_automations_detail_2">Edits apply once and read back after ambiguous results; Shell, Code Mode and event triggers stay read-only.</string>
+    <string name="settings_whatsnew_entry_remote_automations_example">Turn it on, open Automations and pause one.</string>
+    <string name="settings_whatsnew_entry_catalan_and_spanish_title">Catalan and Spanish</string>
+    <string name="settings_whatsnew_entry_catalan_and_spanish_summary">The app\'s strings are now complete in Catalan and Spanish; they follow your system language.</string>
 </resources>

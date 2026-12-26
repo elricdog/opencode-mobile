@@ -412,4 +412,29 @@
     <string name="settings_pairing_point_camera">Apunta la cámara al código QR</string>
     <string name="settings_pairing_paste_link">Pegar enlace de emparejamiento</string>
     <string name="settings_pairing_computer_hint">En tu ordenador, abre Ajustes → Emparejamiento en OpenCode o ejecuta %1$s en un terminal.</string>
+    <!-- SMIOpenCode fork: What's New entries for the fork's releases (1.1.4-1.1.9). -->
+    <string name="settings_whatsnew_entry_in_app_updates_title">Actualizaciones desde Ajustes</string>
+    <string name="settings_whatsnew_entry_in_app_updates_summary">Cuando hay una versión más nueva de SMIOpenCode, aparece una fila bajo la versión en Ajustes; tócala para descargarla e instalarla.</string>
+    <string name="settings_whatsnew_entry_in_app_updates_detail_1">La comprobación se hace al abrir Ajustes y, si no tienes conexión, se queda callada.</string>
+    <string name="settings_whatsnew_entry_in_app_updates_detail_2">La fila muestra el progreso de la descarga; después lo toma el instalador de Android con su confirmación habitual.</string>
+    <string name="settings_whatsnew_entry_in_app_updates_example">Abre Ajustes y, bajo la versión, toca «Actualizar a …».</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_title">Pausa y reordena los mensajes en cola</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_summary">La hoja de mensajes en cola ahora pausa o reanuda toda la cola, cada mensaje por separado, y los reordena arrastrándolos.</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_detail_1">Arrastra el asa de una fila o usa Subir, Bajar y Subir al inicio de su menú.</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_detail_2">Reordenar solo reescribe lo que ha cambiado; una cola editada en otro lugar se rechaza en vez de mezclarse.</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_example">Envía dos mensajes mientras el agente trabaja y luego arrastra el segundo encima del primero.</string>
+    <string name="settings_whatsnew_entry_smi_mark_icons_title">La marca SMIOpenCode en todas partes</string>
+    <string name="settings_whatsnew_entry_smi_mark_icons_summary">Las notificaciones, los widgets y la pantalla de conexión ahora llevan la marca SMIOpenCode en vez del glifo original.</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_title">Dicta con ServerIA</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_summary">El dictado puede transcribir con el Whisper de ServerIA en lugar del del dispositivo, con avisos mientras procesa.</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_detail_1">Añade tu clave ServerIA en Ajustes &gt; Voz para usarlo.</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_detail_2">Cada grabación muestra un aviso mientras transcribe y cuando llega el texto.</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_example">Dicta un mensaje y mira llegar el texto con sus avisos.</string>
+    <string name="settings_whatsnew_entry_remote_automations_title">Automatizaciones remotas</string>
+    <string name="settings_whatsnew_entry_remote_automations_summary">Una pantalla experimental de Ajustes gestiona las automatizaciones del servidor: crea, edita, pausa, reanuda, ejecuta y elimina automatizaciones temporales de prompts.</string>
+    <string name="settings_whatsnew_entry_remote_automations_detail_1">Desactivada por defecto; actívala en Ajustes &gt; Experimental para tener su fila en Ajustes.</string>
+    <string name="settings_whatsnew_entry_remote_automations_detail_2">Las ediciones se aplican una vez y se vuelven a leer si el resultado es ambiguo; Shell, Code Mode y los desencadenadores de eventos solo se pueden leer.</string>
+    <string name="settings_whatsnew_entry_remote_automations_example">Actívala, abre Automatizaciones y pausa una.</string>
+    <string name="settings_whatsnew_entry_catalan_and_spanish_title">Catalán y español</string>
+    <string name="settings_whatsnew_entry_catalan_and_spanish_summary">Las cadenas de la app ahora están completas en catalán y español; siguen el idioma del sistema.</string>
 </resources>
