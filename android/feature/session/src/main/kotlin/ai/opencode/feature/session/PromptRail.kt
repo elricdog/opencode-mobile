@@ -12,13 +12,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,38 +36,47 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-private data class RailPrompt(val messageID: String, val kind: RailPromptKind, val text: String? = null)
+internal enum class RailPromptKind { Text, Images, Files }
 
-private enum class RailPromptKind { Text, Images, Files }
+/** One prompt of the rail: its message ID and what its preview line reads. */
+internal data class RailPrompt(val messageID: String, val kind: RailPromptKind, val text: String? = null)
 
-/** One dot per sent prompt in the drawn window. A tap previews that prompt's first line; a second tap reveals it. */
+/** One dot per sent prompt in every loaded row, oldest first. */
+internal fun railPromptsFromItems(items: List<OpenCodeTranscriptItem>): List<RailPrompt> {
+    val seen = HashSet<String>()
+    val prompts = ArrayList<RailPrompt>()
+
+    for (item in items) {
+        val promptID = TranscriptEntry.promptID(item) ?: continue
+        if (!seen.add(promptID)) continue
+
+        val text = (item as? OpenCodeTranscriptItem.UserText)?.text
+        val kind = when {
+            !text.isNullOrBlank() -> RailPromptKind.Text
+            item is OpenCodeTranscriptItem.UserImages -> RailPromptKind.Images
+            else -> RailPromptKind.Files
+        }
+        prompts += RailPrompt(promptID, kind, text?.trim()?.lineSequence()?.firstOrNull())
+    }
+
+    return prompts
+}
+
+/**
+ * One dot per sent prompt down the right edge. Tapping the rail opens a card listing every prompt's first
+ * line; tapping one of its rows reveals that prompt in the transcript.
+ */
 @Composable
-fun SessionPromptRail(
-    entries: List<TranscriptEntry>,
+internal fun SessionPromptRail(
+    prompts: List<RailPrompt>,
     onReveal: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val label = stringResource(R.string.session_promptRail_label)
-    val imagesLabel = stringResource(R.string.session_promptRail_images)
-    val filesLabel = stringResource(R.string.session_promptRail_files)
-
-    val prompts = remember(entries) { railPrompts(entries) }
 
     if (prompts.size < 2) return
 
-    var selectedID by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(prompts, selectedID) {
-        val selected = selectedID ?: return@LaunchedEffect
-        if (prompts.none { it.messageID == selected }) selectedID = null
-    }
-
-    val preview = prompts.firstOrNull { it.messageID == selectedID }?.let { prompt ->
-        when (prompt.kind) {
-            RailPromptKind.Text -> prompt.text.orEmpty()
-            RailPromptKind.Images -> imagesLabel
-            RailPromptKind.Files -> filesLabel
-        }
-    }
+    var panelOpen by rememberSaveable { mutableStateOf(false) }
 
     Box(modifier.semantics { contentDescription = label }) {
         Column(
@@ -73,74 +85,60 @@ fun SessionPromptRail(
             modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp),
         ) {
             for (prompt in prompts) {
-                val selected = prompt.messageID == selectedID
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(48.dp)
                         .clip(OpenCodeShape.control)
-                        .clickable {
-                            if (selected) {
-                                onReveal(prompt.messageID)
-                                selectedID = null
-                            } else {
-                                selectedID = prompt.messageID
-                            }
-                        },
+                        .clickable { panelOpen = !panelOpen },
                 ) {
                     Box(
                         Modifier
-                            .size(if (selected) 9.dp else 7.dp)
+                            .size(7.dp)
                             .clip(CircleShape)
-                            .background(if (selected) OpenCodeTheme.colors.signal else OpenCodeTheme.colors.tertiaryText),
+                            .background(OpenCodeTheme.colors.tertiaryText),
                     )
                 }
             }
         }
 
-        if (preview != null) {
-            Box(
+        if (panelOpen) {
+            Box(Modifier.matchParentSize().clickable { panelOpen = false })
+
+            Column(
                 Modifier
                     .align(Alignment.CenterEnd)
                     .padding(end = 56.dp)
-                    .widthIn(max = 280.dp)
+                    .widthIn(max = 300.dp)
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState())
                     .background(OpenCodeSurfaces.color, OpenCodeShape.card)
                     .openCodeHairline(OpenCodeShape.card)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(vertical = 4.dp),
             ) {
-                Text(
-                    preview,
-                    style = OpenCodeTextStyles.body,
-                    color = OpenCodeTheme.colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                for (prompt in prompts) {
+                    val preview = when (prompt.kind) {
+                        RailPromptKind.Text -> prompt.text.orEmpty()
+                        RailPromptKind.Images -> stringResource(R.string.session_promptRail_images)
+                        RailPromptKind.Files -> stringResource(R.string.session_promptRail_files)
+                    }
+
+                    Text(
+                        preview,
+                        style = OpenCodeTextStyles.body,
+                        color = OpenCodeTheme.colors.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onReveal(prompt.messageID)
+                                panelOpen = false
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
             }
         }
     }
-}
-
-private fun railPrompts(entries: List<TranscriptEntry>): List<RailPrompt> {
-    val seen = HashSet<String>()
-    val prompts = ArrayList<RailPrompt>()
-
-    for (entry in entries) {
-        val items = when (entry) {
-            is TranscriptEntry.UserGroup -> entry.items
-            is TranscriptEntry.Single -> listOf(entry.item)
-            else -> continue
-        }
-        val promptID = items.firstNotNullOfOrNull(TranscriptEntry::promptID) ?: continue
-        if (!seen.add(promptID)) continue
-
-        val text = (items.firstOrNull { it is OpenCodeTranscriptItem.UserText } as? OpenCodeTranscriptItem.UserText)?.text
-        val kind = when {
-            !text.isNullOrBlank() -> RailPromptKind.Text
-            items.any { it is OpenCodeTranscriptItem.UserImages } -> RailPromptKind.Images
-            else -> RailPromptKind.Files
-        }
-        prompts += RailPrompt(promptID, kind, text?.trim()?.lineSequence()?.firstOrNull())
-    }
-
-    return prompts
 }

@@ -8,6 +8,7 @@ import ai.opencode.core.store.cancellable
 import ai.opencode.core.strings.localized
 import ai.opencode.core.tuning.AnimationTimeScale
 import ai.opencode.feature.session.SessionFeature.Action
+import ai.opencode.feature.transcript.TranscriptEntry
 import ai.opencode.feature.session.SessionFeature.CancelID
 import ai.opencode.feature.session.SessionFeature.State.EarlierHistory
 import ai.opencode.server.OpenCodeClientError
@@ -78,6 +79,8 @@ internal fun SessionFeature.reduceHistory(
 
     is Action.FillEarlierHistory -> loadEarlierHistory(state)
 
+    is Action.PromptRevealTapped -> promptReveal(state, action.messageID)
+
     Action.SessionMediaLoadEarlierTapped -> sessionMediaLoadEarlier(state)
 
     is Action.EarlierHistoryResponse -> followSessionMediaEarlier(earlierHistoryResponse(state, action))
@@ -141,6 +144,32 @@ private fun SessionFeature.followSessionMediaEarlier(reduced: Reduced<SessionFea
     return Reduced(next.state, Effect.merge(reduced.effect, next.effect))
 }
 
+/**
+ * The prompt rail's jump: a rendered prompt needs nothing, a loaded one only widens the window to
+ * its row, and an unloaded one pages back towards it ([State.pendingPromptRevealID] keeps the
+ * pages coming until it lands).
+ */
+private fun SessionFeature.promptReveal(
+    state: SessionFeature.State,
+    messageID: String,
+): Reduced<SessionFeature.State, Action> {
+    if (state.visibleItems.any { TranscriptEntry.promptID(it) == messageID }) return Reduced(state)
+
+    val loadedIndex = state.items.indexOfFirst { TranscriptEntry.promptID(it) == messageID }
+    if (loadedIndex >= 0) return Reduced(widenWindowToPrompt(state, loadedIndex))
+
+    if (state.isLoadingEarlier || !state.hasEarlierItems) return Reduced(state)
+    val loaded = loadEarlierHistory(state.copy(pendingPromptRevealID = messageID))
+    return Reduced(loaded.state, Effect.merge(Effect.cancel(CancelID.WindowReset), loaded.effect))
+}
+
+/** The window reaches the prompt's row and stays pinned while the reader is back there. */
+private fun widenWindowToPrompt(state: SessionFeature.State, index: Int): SessionFeature.State =
+    state.copy(
+        visibleLimit = state.items.size - index,
+        browsingWindowStartID = state.browsingWindowStartID ?: state.items[index].id,
+    )
+
 private fun earlierPhase(state: SessionFeature.State): String = when (state.earlierHistory) {
     EarlierHistory.UnknownEdge -> "unknown-edge"
     is EarlierHistory.SeekingOverlap -> "seeking"
@@ -179,6 +208,7 @@ private fun SessionFeature.earlierHistoryResponse(
         // No HTTP status means the request never reached the server. The connection state already
         // covers that; don't open a session on an error banner for a page nobody asked for yet.
         s = if (error.statusCode == null) s.copy(earlierHistoryRetriesOnReconnect = true) else s.copy(earlierHistoryError = error.message)
+        s = s.copy(pendingPromptRevealID = null)
     } else {
         if (page.next != null && page.next == cursor) {
             return Reduced(s.copy(earlierHistoryError = localized(R.string.session_load_earlier_failed)))
@@ -214,6 +244,23 @@ private fun SessionFeature.earlierHistoryResponse(
             s = s.copy(earlierHistory = page.next?.let { EarlierHistory.SeekingOverlap(it) } ?: EarlierHistory.Exhausted)
         }
         s = s.copy(earlierHistoryError = null).pinBrowsingWindowIfNeeded()
+
+        val pending = s.pendingPromptRevealID
+        if (pending != null) {
+            val pendingIndex = s.items.indexOfFirst { TranscriptEntry.promptID(it) == pending }
+            when {
+                pendingIndex >= 0 -> s = widenWindowToPrompt(s.copy(pendingPromptRevealID = null), pendingIndex)
+                s.earlierHistoryError != null || s.earlierHistory == EarlierHistory.Exhausted ->
+                    s = s.copy(pendingPromptRevealID = null)
+                else -> {
+                    val next = loadEarlierHistory(s)
+                    return Reduced(
+                        next.state,
+                        Effect.merge(sessionLinksIn(added), next.effect),
+                    )
+                }
+            }
+        }
     }
     // The first cursor page mostly overlaps the newest REST window. Keep filling the visible limit
     // the user already requested instead of relying on another top-edge callback during the

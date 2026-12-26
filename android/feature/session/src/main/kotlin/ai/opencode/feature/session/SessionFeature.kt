@@ -185,6 +185,8 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         val visibleLimit: Int = SessionFeature.baseVisibleLimit,
         /** The leading edge of the window when the reader leaves the live tail. */
         val browsingWindowStartID: String? = null,
+        /** A prompt the rail is paging back towards, until it is loaded and in the window. */
+        val pendingPromptRevealID: String? = null,
         val earlierHistory: EarlierHistory = EarlierHistory.UnknownEdge,
         val earlierHistoryError: String? = null,
         /** An automatic page failed offline; page again quietly once the connection is back. */
@@ -578,6 +580,8 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data class NewMessagesFit(val generation: Int) : Action
         data object ShowEarlierTapped : Action
         data object FillEarlierHistory : Action
+        /** The prompt rail asked for one of its prompts: page back until it is loaded and in the window. */
+        data class PromptRevealTapped(val messageID: String) : Action
         data class EarlierHistoryResponse(
             val sessionID: String,
             val generation: Int,

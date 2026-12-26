@@ -253,6 +253,23 @@ fun SessionTranscriptView(
     // Against a Catch Up card's own edges, not the window's ([inContainer]).
     val safeTop = WindowInsets.statusBarsIgnoringVisibility.inContainer().asPaddingValues().calculateTopPadding()
     val bottomObstruction = WindowInsets.ime.union(WindowInsets.bottomSafeArea).inContainer().asPaddingValues().calculateBottomPadding()
+
+    // The rail lists every loaded prompt; a tap pages back towards one until its row is drawn, then the
+    // list scrolls to it.
+    val railItems by store.observe { it.items }
+    val railPrompts = remember(railItems) { railPromptsFromItems(railItems) }
+    var pendingRevealID by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(projection.configuration.entries, pendingRevealID) {
+        val id = pendingRevealID ?: return@LaunchedEffect
+        val drawn = projection.configuration.entries.any { entry ->
+            entry.userMessageID == id || (entry is TranscriptEntry.Single && TranscriptEntry.promptID(entry.item) == id)
+        }
+        if (drawn) {
+            scrollEdgeBridge.revealPrompt(id)
+            pendingRevealID = null
+        }
+    }
+
     // Separate from the projection, so geometry and jumps never rebuild the configuration.
     CompositionLocalProvider(LocalTranscriptRowSlots provides rowSlots) {
         Box(modifier.fillMaxSize()) {
@@ -274,8 +291,11 @@ fun SessionTranscriptView(
                 onHidesChanged = { host?.veilsJumpButton = it },
             )
             SessionPromptRail(
-                entries = projection.configuration.entries,
-                onReveal = scrollEdgeBridge::revealPrompt,
+                prompts = railPrompts,
+                onReveal = { id ->
+                    store.send(Action.PromptRevealTapped(id))
+                    pendingRevealID = id
+                },
                 modifier = Modifier.matchParentSize(),
             )
         }
