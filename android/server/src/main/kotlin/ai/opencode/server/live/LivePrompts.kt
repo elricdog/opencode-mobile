@@ -150,26 +150,51 @@ internal data class PromptBody(
 internal suspend fun requestPendingInputs(server: OpenCodeServer, sessionID: String): List<OpenCodePendingInput> =
     pendingInputRows(request<PendingInputsPayload>("/api/session/$sessionID/inbox", server = server))
 
-@Serializable private data class DeliveryBody(val delivery: String)
+@Serializable private data class UpdateInboxBody(val delivery: String? = null, val paused: Boolean? = null)
 
-internal suspend fun requestSetPendingInputDelivery(server: OpenCodeServer, sessionID: String, inputID: String, delivery: OpenCodeDelivery) {
-    // Not repeatable: V2 changes the row only from the other delivery, so a change that landed
+internal suspend fun requestSetPendingInputDelivery(server: OpenCodeServer, sessionID: String, inputID: String, delivery: OpenCodeDelivery) =
+    requestUpdatePendingInput(server, sessionID, inputID, delivery = delivery)
+
+/** Changes an undelivered row's delivery and/or pause; resuming a paused item wakes the queue on the server. */
+internal suspend fun requestUpdatePendingInput(
+    server: OpenCodeServer,
+    sessionID: String,
+    inputID: String,
+    delivery: OpenCodeDelivery? = null,
+    paused: Boolean? = null,
+) {
+    // Not repeatable: V2 changes the row only from the other value, so a change that landed
     // answers a repeat with 409. Resent only when it provably never left; after an ambiguous
     // failure the inbox says whether it took.
     try {
         perform(
             "/api/session/$sessionID/inbox/$inputID",
             method = "PATCH",
-            body = encodedBody(DeliveryBody(delivery.rawValue)),
+            body = encodedBody(UpdateInboxBody(delivery?.rawValue, paused)),
             idempotency = RequestIdempotency.Unsafe,
             server = server,
         )
     } catch (error: OpenCodeClientError) {
         if (!(error.mayHaveReachedServer || error.statusCode == 409)) throw error
         val inbox = try { requestPendingInputs(server, sessionID) } catch (_: OpenCodeClientError) { throw error }
-        // Pending with the delivery asked for: the change took. Anything else stays a failure.
-        if (inbox.none { it.id == inputID && it.delivery == delivery }) throw error
+        // Pending with the asked-for values: the change took. Anything else stays a failure.
+        val row = inbox.firstOrNull { it.id == inputID } ?: throw error
+        if (delivery != null && row.delivery != delivery) throw error
+        if (paused != null && row.paused != paused) throw error
     }
+}
+
+@Serializable private data class QueuePausedBody(val paused: Boolean)
+
+/** Parks the session's queued prompts at their head, or releases them; releasing wakes execution on the server. */
+internal suspend fun requestSetQueuePaused(server: OpenCodeServer, sessionID: String, paused: Boolean) {
+    perform(
+        "/api/session/$sessionID/queue",
+        method = "PATCH",
+        body = encodedBody(QueuePausedBody(paused)),
+        idempotency = RequestIdempotency.Unsafe,
+        server = server,
+    )
 }
 
 internal suspend fun requestCancelPendingInput(server: OpenCodeServer, sessionID: String, inputID: String) {
@@ -190,6 +215,7 @@ internal fun pendingInputRows(payload: PendingInputsPayload): List<OpenCodePendi
         text = OpenCodePromptPresentation.displayText(source?.text ?: "", files, source?.metadata).trimmedWhitespace(),
         isCompaction = item.type == "compaction",
         delivery = item.delivery?.let(OpenCodeDelivery::of) ?: OpenCodeDelivery.Steer,
+        paused = item.paused == true,
         files = files,
         quotes = OpenCodePromptPresentation.quotes(source?.metadata),
         source = OpenCodePromptSource.of(source?.text, source?.metadata),

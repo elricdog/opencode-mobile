@@ -243,6 +243,7 @@ and `ellipsis` (every overflow menu) is the vertical `more_vert`, as on other An
 | `doc.text` | `description` | `ms_description` | `SFSymbol.DocText` | AttachmentFileType |
 | `doc.text.magnifyingglass` | `plagiarism` | `ms_plagiarism` | `SFSymbol.DocTextMagnifyingglass` | TranscriptEntryView |
 | `doc.zipper` | `folder_zip` | `ms_folder_zip` | `SFSymbol.DocZipper` | AttachmentFileType |
+| `drag.handle` | `drag_handle` | `ms_drag_handle` | `SFSymbol.DragHandle` | QueuedMessagesSheet (SMIOpenCode fork: queue reorder) |
 | `dot.radiowaves.left.and.right` | `sensors` | `ms_sensors` | `SFSymbol.DotRadiowavesLeftAndRight` | SettingsView |
 | `ellipsis` | `more_vert` | `ms_more_vert` | `SFSymbol.Ellipsis` | OnboardingPlaygroundView, SessionSwitcher, SessionView+Header, SettingsView, TuningPanelView, VoiceCallLiveActivity, VoiceCallLogView |
 | `ellipsis.circle` | `pending` | `ms_pending` | `SFSymbol.EllipsisCircle` | SettingsServers |

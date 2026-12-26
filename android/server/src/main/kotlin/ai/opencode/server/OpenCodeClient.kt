@@ -73,6 +73,8 @@ import ai.opencode.server.live.requestServerCapabilities
 import ai.opencode.server.live.requestSessionFamily
 import ai.opencode.server.live.requestSetMCPConnected
 import ai.opencode.server.live.requestSetPendingInputDelivery
+import ai.opencode.server.live.requestSetQueuePaused
+import ai.opencode.server.live.requestUpdatePendingInput
 import ai.opencode.server.live.requestSetPushSessionMuted
 import ai.opencode.server.live.requestShell
 import ai.opencode.server.live.requestShellOutput
@@ -207,6 +209,10 @@ data class OpenCodeClient(
     val pendingInputs: suspend (server: OpenCodeServer, sessionID: String) -> List<OpenCodePendingInput>,
     /** Moves an undelivered message between steering and queued delivery. */
     val setPendingInputDelivery: suspend (server: OpenCodeServer, sessionID: String, inputID: String, delivery: OpenCodeDelivery) -> Unit,
+    /** Parks an undelivered message at the queue's head, or releases it; releasing wakes execution on the server. */
+    val setPendingInputPaused: suspend (server: OpenCodeServer, sessionID: String, inputID: String, paused: Boolean) -> Unit,
+    /** Parks the session's queued prompts at their head, or releases them. */
+    val setQueuePaused: suspend (server: OpenCodeServer, sessionID: String, paused: Boolean) -> Unit,
     /** Withdraws an undelivered message. Already delivered items are a no-op. */
     val cancelPendingInput: suspend (server: OpenCodeServer, sessionID: String, inputID: String) -> Unit,
     /** `message` tells the agent what to do instead; with one, a denial lets it continue. */
@@ -387,6 +393,8 @@ data class OpenCodeClient(
             familyPendingRequests = ::requestFamilyPendingRequests,
             pendingInputs = ::requestPendingInputs,
             setPendingInputDelivery = ::requestSetPendingInputDelivery,
+            setPendingInputPaused = { server, sessionID, inputID, paused -> requestUpdatePendingInput(server, sessionID, inputID, paused = paused) },
+            setQueuePaused = ::requestSetQueuePaused,
             cancelPendingInput = ::requestCancelPendingInput,
             replyPermission = ::requestReplyPermission,
             replyForm = ::requestReplyForm,
@@ -493,6 +501,8 @@ data class OpenCodeClient(
                     familyPendingRequests = { _, _, _ -> unimplemented("familyPendingRequests") },
                     pendingInputs = { _, _ -> unimplemented("pendingInputs") },
                     setPendingInputDelivery = { _, _, _, _ -> unimplemented("setPendingInputDelivery") },
+                    setPendingInputPaused = { _, _, _, _ -> unimplemented("setPendingInputPaused") },
+                    setQueuePaused = { _, _, _ -> unimplemented("setQueuePaused") },
                     cancelPendingInput = { _, _, _ -> unimplemented("cancelPendingInput") },
                     replyPermission = { _, _, _, _, _ -> unimplemented("replyPermission") },
                     replyForm = { _, _, _, _ -> unimplemented("replyForm") },

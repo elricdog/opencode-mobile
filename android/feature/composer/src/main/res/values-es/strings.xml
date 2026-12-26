@@ -58,6 +58,14 @@
     <string name="composer_queued_cancel_message">Cancelar mensaje</string>
     <string name="composer_queued_show_less">Mostrar menos</string>
     <string name="composer_queued_show_more">Mostrar más</string>
+    <string name="composer_queued_pause_all">Pausar la cola</string>
+    <string name="composer_queued_resume_all">Reanudar la cola</string>
+    <string name="composer_queued_pause_item">Pausar el mensaje</string>
+    <string name="composer_queued_resume_item">Reanudar el mensaje</string>
+    <string name="composer_queued_move_up">Subir</string>
+    <string name="composer_queued_move_down">Bajar</string>
+    <string name="composer_queued_move_to_top">Subir al inicio</string>
+    <string name="composer_queued_reorder">Reordenar el mensaje</string>
     <string name="composer_queued_media_unavailable">%1$s · Contenido multimedia no disponible</string>
 
     <!-- Request dock -->

@@ -254,3 +254,4 @@ wifi                                # wifi
 wifi_off                            # wifi.slash
 wifi_tethering_error                # wifi.exclamationmark
 wrap_text mirror                    # text.word.spacing
+drag_handle                     # drag.handle

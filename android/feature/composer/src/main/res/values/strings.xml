@@ -57,6 +57,14 @@
     <string name="composer_queued_cancel_message">Cancel Message</string>
     <string name="composer_queued_show_less">Show Less</string>
     <string name="composer_queued_show_more">Show More</string>
+    <string name="composer_queued_pause_all">Pause queue</string>
+    <string name="composer_queued_resume_all">Resume queue</string>
+    <string name="composer_queued_pause_item">Pause message</string>
+    <string name="composer_queued_resume_item">Resume message</string>
+    <string name="composer_queued_move_up">Move up</string>
+    <string name="composer_queued_move_down">Move down</string>
+    <string name="composer_queued_move_to_top">Move to top</string>
+    <string name="composer_queued_reorder">Reorder message</string>
     <string name="composer_queued_media_unavailable">%1$s · Media unavailable</string>
 
     <!-- Request dock -->

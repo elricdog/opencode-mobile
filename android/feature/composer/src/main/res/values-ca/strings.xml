@@ -58,6 +58,14 @@
     <string name="composer_queued_cancel_message">Cancel·la el missatge</string>
     <string name="composer_queued_show_less">Mostra menys</string>
     <string name="composer_queued_show_more">Mostra\'n més</string>
+    <string name="composer_queued_pause_all">Posa en pausa la cua</string>
+    <string name="composer_queued_resume_all">Reprèn la cua</string>
+    <string name="composer_queued_pause_item">Posa el missatge en pausa</string>
+    <string name="composer_queued_resume_item">Reprèn el missatge</string>
+    <string name="composer_queued_move_up">Puja</string>
+    <string name="composer_queued_move_down">Baixa</string>
+    <string name="composer_queued_move_to_top">Puja al començament</string>
+    <string name="composer_queued_reorder">Reordena el missatge</string>
     <string name="composer_queued_media_unavailable">%1$s · Contingut multimèdia no disponible</string>
 
     <!-- Request dock -->

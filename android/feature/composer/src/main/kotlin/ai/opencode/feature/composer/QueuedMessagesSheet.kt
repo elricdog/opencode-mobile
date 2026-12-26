@@ -25,6 +25,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -105,6 +107,12 @@ fun QueuedMessagesSheet(
     displayText: (String) -> String = { it },
     /** Where a `media:<hash>` thumbnail loads from. */
     server: OpenCodeServer? = null,
+    /** The session's queued prompts are parked at their head (SMIOpenCode fork). */
+    queuePaused: Boolean = false,
+    onToggleQueuePause: () -> Unit = {},
+    onToggleItemPause: (id: String, paused: Boolean) -> Unit = { _, _ -> },
+    /** Moves a message to [Int] among the rows, rewriting the queue's order on the server. */
+    onMove: (id: String, toIndex: Int) -> Unit = { _, _ -> },
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val reduceMotion = rememberReduceMotion()
@@ -128,6 +136,15 @@ fun QueuedMessagesSheet(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.align(Alignment.Center).semantics { heading() },
                 )
+                IconButton(
+                    onClick = onToggleQueuePause,
+                    modifier = Modifier.align(Alignment.CenterStart).testTag("queued-pause-all"),
+                ) {
+                    OpenCodeIcon(
+                        if (queuePaused) SFSymbol.PlayFill else SFSymbol.PauseFill,
+                        contentDescription = stringResource(if (queuePaused) R.string.composer_queued_resume_all else R.string.composer_queued_pause_all),
+                    )
+                }
                 IconButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterEnd).testTag("queued-messages-close")) {
                     OpenCodeIcon(SFSymbol.Xmark, contentDescription = stringResource(CoreR.string.common_close))
                 }
@@ -160,6 +177,8 @@ fun QueuedMessagesSheet(
                                 onCopy = { onCopy(input.text) },
                                 onCancel = { onCancel(input.id) },
                                 server = server,
+                                onTogglePause = { onToggleItemPause(input.id, !input.paused) },
+                                onMove = { toIndex -> onMove(input.id, toIndex) },
                             )
                             // Hairlines only between messages.
                             if (index < messages.lastIndex) HorizontalDivider(Modifier.padding(start = 50.dp))
@@ -197,6 +216,9 @@ fun QueuedMessageRow(
     onCopy: () -> Unit,
     onCancel: () -> Unit,
     server: OpenCodeServer? = null,
+    onTogglePause: () -> Unit = {},
+    /** Moves this message to [Int] among the rows (SMIOpenCode fork: reorder). */
+    onMove: (toIndex: Int) -> Unit = {},
 ) {
     val reduceMotion = rememberReduceMotion()
     var expanded by remember { mutableStateOf(false) }
@@ -207,6 +229,7 @@ fun QueuedMessageRow(
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
     var width by remember { mutableStateOf(0) }
+    var height by remember { mutableStateOf(0) }
     val revealPx = with(LocalDensity.current) { SWIPE_REVEAL.toPx() }
     val singleImageText = stringResource(R.string.composer_queued_image)
     val imagesText = pluralStringResource(R.plurals.composer_queued_images, input.images.size, input.images.size)
@@ -216,6 +239,13 @@ fun QueuedMessageRow(
     val cancelMessageText = stringResource(R.string.composer_queued_cancel_message)
     val showLessText = stringResource(R.string.composer_queued_show_less)
     val showMoreText = stringResource(R.string.composer_queued_show_more)
+    val pauseItemText = stringResource(if (input.paused) R.string.composer_queued_resume_item else R.string.composer_queued_pause_item)
+    val moveUpText = stringResource(R.string.composer_queued_move_up)
+    val moveDownText = stringResource(R.string.composer_queued_move_down)
+    val moveToTopText = stringResource(R.string.composer_queued_move_to_top)
+    val reorderText = stringResource(R.string.composer_queued_reorder)
+    val canMove = count > 1
+    val index = number - 1
 
     val accessibilityText = buildList {
         if (input.images.isNotEmpty()) add(if (input.images.size == 1) singleImageText else imagesText)
@@ -226,7 +256,7 @@ fun QueuedMessageRow(
 
     fun settle(to: Float) = scope.launch { offset.animateTo(to, Motion.settle.animation(reduceMotion)) }
 
-    Box(Modifier.fillMaxWidth().onSizeChanged { width = it.width }) {
+    Box(Modifier.fillMaxWidth().onSizeChanged { width = it.width; height = it.height }) {
         // Revealed actions under the row: Send Now leading, Cancel Message trailing (grey, never red).
         if (offset.value != 0f) {
             Row(Modifier.matchParentSize()) {
@@ -292,6 +322,9 @@ fun QueuedMessageRow(
                             add(CustomAccessibilityAction(sendNowText) { onSendNow(); true })
                             if (input.text.isNotEmpty()) add(CustomAccessibilityAction(copyText) { onCopy(); true })
                             add(CustomAccessibilityAction(cancelMessageText) { onCancel(); true })
+                            add(CustomAccessibilityAction(pauseItemText) { onTogglePause(); true })
+                            if (canMove && index > 0) add(CustomAccessibilityAction(moveUpText) { onMove(index - 1); true })
+                            if (canMove && index < count - 1) add(CustomAccessibilityAction(moveDownText) { onMove(index + 1); true })
                             if (canExpand) add(CustomAccessibilityAction(if (expanded) showLessText else showMoreText) { expanded = !expanded; true })
                         }
                     }
@@ -330,20 +363,21 @@ fun QueuedMessageRow(
                     }
                 }
                 if (largeText) {
-                    // Large text: the icons drop under the message, trailing.
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            QueuedDragHandle(index, count, height, reorderText, moveUpText, moveDownText, moveToTopText, onMove)
                             number()
                             body(Modifier.weight(1f))
                         }
-                        QueuedRowActions(onCancel, onSendNow)
+                        QueuedRowActions(onCancel, onSendNow, input.paused, pauseItemText, onTogglePause)
                     }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+                        QueuedDragHandle(index, count, height, reorderText, moveUpText, moveDownText, moveToTopText, onMove)
                         number()
                         body(Modifier.weight(1f))
                         // Centred on the first line; the 48 dp targets reach past the row's padding.
-                        QueuedRowActions(onCancel, onSendNow, Modifier.offset(y = (-13).dp))
+                        QueuedRowActions(onCancel, onSendNow, input.paused, pauseItemText, onTogglePause, Modifier.offset(y = (-13).dp))
                     }
                 }
             }
@@ -362,6 +396,32 @@ fun QueuedMessageRow(
                     onClick = { menuOpen = false; onCopy() },
                 )
             }
+            if (canMove && index > 0) {
+                DropdownMenuItem(
+                    text = { Text(moveUpText) },
+                    leadingIcon = { OpenCodeIcon(SFSymbol.ChevronUp, contentDescription = null) },
+                    onClick = { menuOpen = false; onMove(index - 1) },
+                )
+            }
+            if (canMove && index < count - 1) {
+                DropdownMenuItem(
+                    text = { Text(moveDownText) },
+                    leadingIcon = { OpenCodeIcon(SFSymbol.ArrowDown, contentDescription = null) },
+                    onClick = { menuOpen = false; onMove(index + 1) },
+                )
+            }
+            if (canMove && index > 0) {
+                DropdownMenuItem(
+                    text = { Text(moveToTopText) },
+                    leadingIcon = { OpenCodeIcon(SFSymbol.TextLineFirstAndArrowtriangleForward, contentDescription = null) },
+                    onClick = { menuOpen = false; onMove(0) },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(pauseItemText) },
+                leadingIcon = { OpenCodeIcon(if (input.paused) SFSymbol.PlayFill else SFSymbol.PauseFill, contentDescription = null) },
+                onClick = { menuOpen = false; onTogglePause() },
+            )
             DropdownMenuItem(
                 text = { Text(cancelMessageText) },
                 leadingIcon = { OpenCodeIcon(SFSymbol.Trash, contentDescription = null) },
@@ -373,6 +433,62 @@ fun QueuedMessageRow(
 
 /** Accessibility sizes start at AX1 (about 1.6× the default text size). */
 private const val ACCESSIBILITY_FONT_SCALE = 1.6f
+
+/** The row's drag handle: a vertical drag moves the message; TalkBack gets move actions instead. */
+@Composable
+private fun QueuedDragHandle(
+    index: Int,
+    count: Int,
+    rowHeightPx: Int,
+    reorderText: String,
+    moveUpText: String,
+    moveDownText: String,
+    moveToTopText: String,
+    onMove: (toIndex: Int) -> Unit,
+) {
+    if (!canDrag(index, count)) return
+    val scope = rememberCoroutineScope()
+    val offset = remember { Animatable(0f) }
+    var totalDy by remember { mutableStateOf(0f) }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .graphicsLayer { translationY = offset.value }
+            .pointerInput(index, count, rowHeightPx) {
+                detectVerticalDragGestures(
+                    onDragStart = { totalDy = 0f },
+                    onDragEnd = {
+                        val target = (index + if (rowHeightPx > 0) kotlin.math.round(totalDy / rowHeightPx).toInt() else 0).coerceIn(0, count - 1)
+                        scope.launch { offset.snapTo(0f) }
+                        totalDy = 0f
+                        if (target != index) onMove(target)
+                    },
+                    onDragCancel = {
+                        scope.launch { offset.snapTo(0f) }
+                        totalDy = 0f
+                    },
+                ) { change, dragAmount ->
+                    change.consume()
+                    totalDy += dragAmount
+                    val reach = rowHeightPx.toFloat() * (count - 1)
+                    scope.launch { offset.snapTo(totalDy.coerceIn(-reach, reach)) }
+                }
+            }
+            .semantics(mergeDescendants = false) {
+                contentDescription = reorderText
+                customActions = buildList {
+                    if (index > 0) add(CustomAccessibilityAction(moveUpText) { onMove(index - 1); true })
+                    if (index < count - 1) add(CustomAccessibilityAction(moveDownText) { onMove(index + 1); true })
+                    if (index > 0) add(CustomAccessibilityAction(moveToTopText) { onMove(0); true })
+                }
+            },
+    ) {
+        OpenCodeIcon(SFSymbol.DragHandle, contentDescription = null, tint = OpenCodeTheme.colors.tertiaryText)
+    }
+}
+
+private fun canDrag(index: Int, count: Int): Boolean = count > 1 && index in 0 until count
 
 /** Past this share of the row's width, a swipe left cancels on release. */
 private const val FULL_SWIPE_FRACTION = 0.6f
@@ -395,10 +511,31 @@ private fun SwipeAction(label: String, symbol: SFSymbol, fill: androidx.compose.
 }
 
 @Composable
-private fun QueuedRowActions(onCancel: () -> Unit, onSendNow: () -> Unit, modifier: Modifier = Modifier) {
+private fun QueuedRowActions(
+    onCancel: () -> Unit,
+    onSendNow: () -> Unit,
+    paused: Boolean,
+    pauseLabel: String,
+    onTogglePause: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val cancelMessageText = stringResource(R.string.composer_queued_cancel_message)
     val sendNowText = stringResource(R.string.composer_queued_send_now)
     Row(modifier) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onTogglePause)
+                .semantics { contentDescription = pauseLabel },
+        ) {
+            OpenCodeIcon(
+                if (paused) SFSymbol.PlayFill else SFSymbol.PauseFill,
+                contentDescription = null,
+                tint = OpenCodeTheme.colors.secondaryText,
+            )
+        }
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier

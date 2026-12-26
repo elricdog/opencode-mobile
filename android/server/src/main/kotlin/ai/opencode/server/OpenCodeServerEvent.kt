@@ -40,6 +40,9 @@ sealed interface OpenCodeServerEvent {
     data class InputEnqueued(val sessionID: String, val input: OpenCodePendingInput?) : OpenCodeServerEvent
     data class InputCancelled(val sessionID: String, val inputID: String) : OpenCodeServerEvent
 
+    /** `session.inbox.paused`: one item's pause ([inputID]), or the whole queue's (null). */
+    data class InputPaused(val sessionID: String, val inputID: String?, val paused: Boolean) : OpenCodeServerEvent
+
     /** A bounded, ordered projection batch: [EventBatcher] coalesces noisy deltas first. */
     data class ContentBatch(val sessionID: String, val events: List<OpenCodeLiveContentEvent>) : OpenCodeServerEvent
 
@@ -93,6 +96,7 @@ sealed interface OpenCodeServerEvent {
             is InputQueueChanged -> sessionID
             is InputEnqueued -> sessionID
             is InputCancelled -> sessionID
+            is InputPaused -> sessionID
             is ContentBatch -> sessionID
             is MessageInvalidated -> sessionID
             is RevertChanged -> sessionID

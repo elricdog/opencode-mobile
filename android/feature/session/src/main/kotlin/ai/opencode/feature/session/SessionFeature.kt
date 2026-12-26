@@ -227,6 +227,10 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         val sentDeliveries: Map<String, OpenCodeDelivery> = emptyMap(),
         /** Deliveries changed here that the server hasn't confirmed yet. */
         val deliveryOverrides: Map<String, OpenCodeDelivery> = emptyMap(),
+        /** Pauses changed here that the server hasn't confirmed yet (SMIOpenCode fork). */
+        val pausedOverrides: Map<String, Boolean> = emptyMap(),
+        /** A queue reorder is rewriting the inbox; further reorders wait for it. */
+        val isReorderingQueue: Boolean = false,
         /** Sends the server never took, in the order they failed. */
         val failedSends: List<FailedSend> = emptyList(),
         /** The failed send whose Move to is on its way; Move to and Retry wait. */
@@ -794,6 +798,28 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
             val restoring: OpenCodeDelivery?,
             val error: OpenCodeClientError,
         ) : Action
+
+        /** A live `session.inbox.paused`: one item ([inputID]), or the whole queue (null). */
+        data class InputPaused(val sessionID: String, val inputID: String?, val paused: Boolean) : Action
+        /** Parks or releases the session's queued prompts (SMIOpenCode fork: pause-all). */
+        data class QueuePauseTapped(val paused: Boolean) : Action
+        /** Parks one queued message at the queue's head, or releases it. */
+        data class PendingInputPausedTapped(val id: String, val paused: Boolean) : Action
+        /** A pause change the server refused; [inputID] null for a pause-all, [paused] the asked-for state. */
+        data class QueuePauseFailed(val sessionID: String, val inputID: String?, val paused: Boolean, val error: OpenCodeClientError) : Action
+        /** Moves a queued message to [toIndex] among the pill's rows (SMIOpenCode fork: reorder). */
+        data class QueueRowMoved(val id: String, val toIndex: Int) : Action
+        /** The last reorder settled; the next one may start. */
+        data object QueueReorderFinished : Action
+        /** A reorder the server can't take; [restoring] is the queue as it was. */
+        data class QueueReorderFailed(
+            val sessionID: String,
+            val reason: Reason,
+            val restoring: List<OpenCodePendingInput>,
+            val error: OpenCodeClientError? = null,
+        ) : Action {
+            enum class Reason { Changed, Unsupported }
+        }
         /** A live `session.inbox.enqueued` (or delivery change). */
         data class InputEnqueued(val input: OpenCodePendingInput?) : Action
         data class InputCancelled(val id: String) : Action
@@ -1040,6 +1066,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
             SessionFeature::reduceCallAndBindings,
             SessionFeature::reduceStream,
             SessionFeature::reducePendingInputs,
+            SessionFeature::reduceQueueControls,
             SessionFeature::reduceSending,
             SessionFeature::reduceDictation,
             SessionFeature::reduceRunLifecycle,

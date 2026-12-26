@@ -262,6 +262,10 @@
     <string name="session_switch_model_failed">Couldn’t switch model: %1$s</string>
     <string name="session_pending_send_now_failed_details">Couldn’t send the pending message now: %1$s</string>
     <string name="session_pending_cancel_failed_details">Couldn’t cancel the pending message: %1$s</string>
+    <string name="session_queue_pause_failed_details">Couldn’t pause the queue: %1$s</string>
+    <string name="session_queue_reorder_changed">The queue changed; try again.</string>
+    <string name="session_queue_reorder_unsupported">This message can’t be reordered.</string>
+    <string name="session_queue_reorder_failed_details">Couldn’t reorder the queue: %1$s</string>
     <string name="session_pending_queue_failed_details">Couldn’t queue the pending message: %1$s</string>
     <string name="session_stopped_before_sent">Interrupted before it was sent</string>
     <string name="session_stop_failed">Couldn’t stop session</string>

@@ -246,6 +246,32 @@ class WireRequestTests {
         }
     }
 
+    /** SMIOpenCode fork: pausing one queued message patches its inbox row. */
+    @Test
+    fun pausingAPendingInputPatchesTheRow() = runTest {
+        withFixture(WireFixture { Reply.Json(200, "{}") }) { fixture ->
+            OpenCodeClient.liveValue.setPendingInputPaused(fixture.server, "ses_1", "msg_q", true)
+
+            val request = fixture.requests.first()
+            assertEquals("PATCH", request.method)
+            assertEquals("/api/session/ses_1/inbox/msg_q", request.path)
+            assertEquals(json("""{"paused":true}"""), request.json())
+        }
+    }
+
+    /** SMIOpenCode fork: pause-all patches the session's queue. */
+    @Test
+    fun queuePausePatchesTheSessionQueue() = runTest {
+        withFixture(WireFixture { Reply.Json(200, "{}") }) { fixture ->
+            OpenCodeClient.liveValue.setQueuePaused(fixture.server, "ses_1", false)
+
+            val request = fixture.requests.first()
+            assertEquals("PATCH", request.method)
+            assertEquals("/api/session/ses_1/queue", request.path)
+            assertEquals(json("""{"paused":false}"""), request.json())
+        }
+    }
+
     @Test
     fun runningShellsReadOnlyTheSessionLocation() = runTest {
         val fixture = WireFixture {

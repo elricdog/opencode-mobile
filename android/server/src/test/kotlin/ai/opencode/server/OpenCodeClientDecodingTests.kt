@@ -223,6 +223,31 @@ class OpenCodeClientDecodingTests {
         }
     }
 
+    /** The session's pause-all flag (SMIOpenCode fork) decodes; absent means running. */
+    @Test
+    fun queuePausedDecodesOnTheSession() = runTest {
+        val fixture = WireFixture {
+            Reply.Json(200, """{"data":{"id":"ses_paused","projectID":"p","title":"Paused","location":{"directory":"/project"},"time":{"updated":1789440123999},"queuePaused":true}}""")
+        }
+        withFixture(fixture) {
+            assertEquals(true, OpenCodeClient.liveValue.getSession(fixture.server, "ses_paused").queuePaused)
+        }
+    }
+
+    /** An inbox row's pause (SMIOpenCode fork) decodes per item; absent means running. */
+    @Test
+    fun inboxRetainsPausedForPresentation() = runTest {
+        val fixture = pendingRequestsFixture(
+            mapOf(
+                "GET /api/session/ses_child/inbox" to Reply.Json(200, """{"data":[{"id":"msg_parked","type":"user","delivery":"queue","paused":true,"payload":{"text":"Parked"}},{"id":"msg_running","type":"user","delivery":"queue","payload":{"text":"Running"}}]}"""),
+            ),
+        )
+        withFixture(fixture) {
+            val inputs = OpenCodeClient.liveValue.pendingInputs(fixture.server, "ses_child")
+            assertEquals(listOf(true, false), inputs.map { it.paused })
+        }
+    }
+
     /**
      * Recents and search ask for unarchived roots, and drop any archived one
      * a server that ignores `archived=false` still lists.

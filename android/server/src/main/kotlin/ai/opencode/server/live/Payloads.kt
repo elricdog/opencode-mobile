@@ -55,6 +55,8 @@ internal data class PendingInputsPayload(val data: List<Item>) {
         val type: String,
         val payload: Payload? = null,
         val delivery: String? = null,
+        /** Parked at the queue's head until resumed (SMIOpenCode fork: pause per item). */
+        val paused: Boolean? = null,
     )
 
     @Serializable
@@ -215,6 +217,8 @@ internal data class SessionPayload(
     val agent: String? = null,
     val cost: Double? = null,
     val revert: RevertPayload? = null,
+    /** The session's queued prompts are parked at their head (SMIOpenCode fork: pause-all). */
+    val queuePaused: Boolean? = null,
 )
 
 @Serializable

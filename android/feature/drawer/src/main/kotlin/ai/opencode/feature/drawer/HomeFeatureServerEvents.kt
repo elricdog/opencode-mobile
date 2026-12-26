@@ -160,6 +160,18 @@ internal fun HomeFeature.reduceServerEvent(state: State, event: OpenCodeServerEv
             return Reduced(s, forwardToSession(s, event.sessionID, SessionFeature.Action.InputCancelled(event.inputID)))
         }
 
+        is OpenCodeServerEvent.InputPaused -> {
+            // A pause-all is session info: the cached snapshot carries it too, so reopening shows it.
+            var s = state
+            if (event.inputID == null) {
+                s = s.updatingSnapshot(event.sessionID) { it.copy(session = it.session.copy(queuePaused = event.paused)) }
+            }
+            return Reduced(
+                s,
+                forwardToSession(s, event.sessionID, SessionFeature.Action.InputPaused(event.sessionID, event.inputID, event.paused)),
+            )
+        }
+
         is OpenCodeServerEvent.AttentionChanged -> {
             // A request on a root we already list can light up now; the authoritative refetch settles
             // child-owned requests and removals.
