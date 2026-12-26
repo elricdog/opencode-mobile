@@ -254,19 +254,8 @@ fun SessionTranscriptView(
     val safeTop = WindowInsets.statusBarsIgnoringVisibility.inContainer().asPaddingValues().calculateTopPadding()
     val bottomObstruction = WindowInsets.ime.union(WindowInsets.bottomSafeArea).inContainer().asPaddingValues().calculateBottomPadding()
 
-    // The rail lists every loaded prompt; the reducer arms revealPromptID once its row is drawn, and the
-    // list scrolls to it.
-    val railItems by store.observe { it.items }
-    val railPrompts = remember(railItems) { railPromptsFromItems(railItems) }
-    // The rail shows every prompt of the session, so opening one pages its whole history in.
-    val sessionID = projection.configuration.sessionID
-    LaunchedEffect(sessionID) { if (sessionID != null) store.send(Action.LoadAllHistory) }
-    val revealRequest by store.observe { it.revealPromptID }
-    LaunchedEffect(revealRequest) {
-        val id = revealRequest ?: return@LaunchedEffect
-        scrollEdgeBridge.revealPrompt(id)
-        store.send(Action.PromptRevealConsumed)
-    }
+    val contentPadding = AboveComposerPadding(safeTop + top.contentTop.dp, bottomObstruction, scrollEdgeBridge)
+    val revealPromptID by store.observe { it.revealPromptID }
 
     // Separate from the projection, so geometry and jumps never rebuild the configuration.
     CompositionLocalProvider(LocalTranscriptRowSlots provides rowSlots) {
@@ -275,9 +264,10 @@ fun SessionTranscriptView(
                 configuration = projection.configuration,
                 send = send,
                 modifier = Modifier.fillMaxSize().nestedScroll(dismissOnDrag),
-                contentPadding = AboveComposerPadding(safeTop + top.contentTop.dp, bottomObstruction, scrollEdgeBridge),
+                contentPadding = contentPadding,
                 jumpRequest = scrollEdgeBridge.jumpRequest,
-                promptReveal = scrollEdgeBridge.promptReveal,
+                revealPromptID = revealPromptID,
+                onPromptRevealed = { store.send(Action.PromptRevealConsumed(it)) },
                 onShowsJumpButtonChanged = {
                     host?.showsJumpButton = it
                     scrollEdgeBridge.reportedShowsJumpButton = it
@@ -288,11 +278,7 @@ fun SessionTranscriptView(
                 borrowedDrag = scrollEdgeBridge.borrowedDrag,
                 onHidesChanged = { host?.veilsJumpButton = it },
             )
-            SessionPromptRail(
-                prompts = railPrompts,
-                onReveal = { store.send(Action.PromptRevealTapped(it)) },
-                modifier = Modifier.matchParentSize(),
-            )
+            SessionPromptRail(store, scrollEdgeBridge.borrowedDrag, Modifier.matchParentSize().padding(contentPadding))
         }
     }
 

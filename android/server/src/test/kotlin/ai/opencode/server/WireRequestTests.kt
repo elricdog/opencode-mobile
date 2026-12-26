@@ -582,6 +582,22 @@ class WireRequestTests {
     }
 
     @Test
+    fun promptPagesKeepTheUserFilterWithEveryCursor() = runTest {
+        val body = """{"data":[{"id":"msg_2","type":"user","text":"Second","time":{"created":2}},{"id":"msg_1","type":"user","text":"First","time":{"created":1}}],"cursor":{"next":"older"}}"""
+        withFixture(WireFixture { Reply.Json(200, body) }) { fixture ->
+            val page = OpenCodeClient.liveValue.promptPage(fixture.server, "ses_1", null)
+            assertEquals(listOf("msg_1", "msg_2"), page.items.map { it.id })
+            assertEquals("older", page.next)
+            OpenCodeClient.liveValue.promptPage(fixture.server, "ses_1", "older")
+
+            assertEquals(listOf("GET /api/session/ses_1/message", "GET /api/session/ses_1/message"), fixture.requests.map { it.route })
+            assertEquals(listOf("user", "user"), fixture.requests.map { it.queryValue("type") })
+            assertEquals(listOf("desc", null), fixture.requests.map { it.queryValue("order") })
+            assertEquals(listOf(null, "older"), fixture.requests.map { it.queryValue("cursor") })
+        }
+    }
+
+    @Test
     fun modelCatalogUsesLocationBootTimeout() = runTest {
         val fixture = WireFixture { request ->
             when (request.method to request.path) {

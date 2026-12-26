@@ -26,7 +26,6 @@ import ai.opencode.feature.transcript.NewMessagesPlacement
 import ai.opencode.feature.transcript.TranscriptAction
 import ai.opencode.feature.transcript.TranscriptConfiguration
 import ai.opencode.feature.transcript.TranscriptDisclosureState
-import ai.opencode.feature.transcript.TranscriptEntry
 import ai.opencode.feature.transcript.TranscriptLayoutTuning
 import ai.opencode.feature.transcript.TranscriptRowContext
 import ai.opencode.feature.transcript.TranscriptTunables
@@ -135,6 +134,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalFoundationApi::class)
 private fun transcriptListState(index: Int, offset: Int) = LazyListState(
@@ -232,9 +232,6 @@ class TranscriptSlots(
     val workingLine: (@Composable () -> Unit)? = null,
 )
 
-/** A request to bring one sent prompt's row into view; [requestID] tells apart repeats of the same prompt. */
-data class TranscriptPromptReveal(val messageID: String, val requestID: Int)
-
 /** The transcript list: a reversed `LazyColumn` with the newest row at index 0. [onHidesChanged] reports it staying invisible while a row restored after process death loads. */
 @Composable
 fun TranscriptList(
@@ -243,17 +240,19 @@ fun TranscriptList(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     jumpRequest: Int = 0,
-    promptReveal: TranscriptPromptReveal? = null,
     onShowsJumpButtonChanged: (Boolean) -> Unit = {},
     slots: TranscriptSlots = TranscriptSlots(),
     layoutTuning: TranscriptLayoutTuning = LocalTranscriptLayoutTuning.current,
     onScrolledUnderHeader: (Float) -> Unit = {},
     borrowedDrag: TranscriptBorrowedDrag? = null,
     onHidesChanged: (Boolean) -> Unit = {},
+    /** A prompt to bring to the top of the list; [onPromptRevealed] says it was handled. */
+    revealPromptID: String? = null,
+    onPromptRevealed: (String) -> Unit = {},
 ) {
     // A new session is a new list (iOS resets the controller; the draft becoming its session keeps it).
     key(configuration.sessionID ?: "draft", configuration.historyGeneration) {
-        TranscriptListContent(configuration, send, modifier, contentPadding, jumpRequest, promptReveal, onShowsJumpButtonChanged, slots, layoutTuning, onScrolledUnderHeader, borrowedDrag, onHidesChanged)
+        TranscriptListContent(configuration, send, modifier, contentPadding, jumpRequest, onShowsJumpButtonChanged, slots, layoutTuning, onScrolledUnderHeader, borrowedDrag, onHidesChanged, revealPromptID, onPromptRevealed)
     }
 }
 
@@ -264,13 +263,14 @@ private fun TranscriptListContent(
     modifier: Modifier,
     contentPadding: PaddingValues,
     jumpRequest: Int,
-    promptReveal: TranscriptPromptReveal?,
     onShowsJumpButtonChanged: (Boolean) -> Unit,
     slots: TranscriptSlots,
     layoutTuning: TranscriptLayoutTuning,
     onScrolledUnderHeader: (Float) -> Unit,
     borrowedDrag: TranscriptBorrowedDrag?,
     onHidesChanged: (Boolean) -> Unit,
+    revealPromptID: String?,
+    onPromptRevealed: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -363,19 +363,18 @@ private fun TranscriptListContent(
         }
     }
 
-    var lastPromptReveal by remember { mutableIntStateOf(promptReveal?.requestID ?: 0) }
-    LaunchedEffect(promptReveal) {
-        val request = promptReveal ?: return@LaunchedEffect
-        if (request.requestID == lastPromptReveal) return@LaunchedEffect
-        lastPromptReveal = request.requestID
-        val entry = configuration.entries.firstOrNull { it.userMessageID == request.messageID }
-            ?: (configuration.entries as Iterable<TranscriptEntry>).firstOrNull {
-                it is TranscriptEntry.Single && TranscriptEntry.promptID(it.item) == request.messageID
+    val currentPromptRevealed by rememberUpdatedState(onPromptRevealed)
+    LaunchedEffect(revealPromptID) {
+        val id = revealPromptID ?: return@LaunchedEffect
+        try {
+            // The window that holds the prompt can reach the list a frame after the request.
+            val entryID = withTimeoutOrNull(REVEAL_ROW_LIMIT_MS) {
+                snapshotFlow { currentConfiguration.entries.firstOrNull { it.userMessageID == id }?.id }.first { it != null }
             }
-            ?: return@LaunchedEffect
-        val items = currentItems(builder)
-        val index = items.indexOfFirst { it.key == builder.messageItemKey(entry.id) }
-        if (index >= 0) scroller.showRowTop(index)
+            if (entryID != null) scroller.showAtTop(builder.messageItemKey(entryID))
+        } finally {
+            currentPromptRevealed(id)
+        }
     }
 
     // A reader whose row, saved across process death, isn't listed yet (its page is still
@@ -889,6 +888,8 @@ private class PreviousBuild {
 private const val EARLIER_HISTORY_ROWS = 3
 
 private const val JUMP_BUTTON_DISTANCE = 120
+
+private const val REVEAL_ROW_LIMIT_MS = 2_000L
 
 private const val ROW_MESSAGE = "message"
 

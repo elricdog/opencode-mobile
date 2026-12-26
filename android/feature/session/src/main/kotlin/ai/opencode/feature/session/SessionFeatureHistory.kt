@@ -81,17 +81,23 @@ internal fun SessionFeature.reduceHistory(
 
     is Action.PromptRevealTapped -> promptReveal(state, action.messageID)
 
-    Action.PromptRevealConsumed -> Reduced(state.copy(revealPromptID = null))
+    is Action.PromptRevealConsumed ->
+        Reduced(if (state.revealPromptID == action.messageID) state.copy(revealPromptID = null) else state)
 
-    Action.LoadAllHistory -> {
-        if (state.session == null || state.loadAllHistory) {
-            Reduced(state)
+    Action.PromptRailAppeared -> {
+        val index = loadPromptIndex(state)
+        val pending = state.pendingPromptRevealID
+        if (pending == null) {
+            Reduced(state, index)
         } else {
-            val widened = if (state.visibleLimit < state.items.size) state.copy(visibleLimit = state.items.size) else state
-            val started = loadEarlierHistory(widened.copy(loadAllHistory = true))
-            Reduced(started.state, Effect.merge(Effect.cancel(CancelID.WindowReset), started.effect))
+            val reveal = promptReveal(state, pending)
+            Reduced(reveal.state, Effect.merge(index, reveal.effect))
         }
     }
+
+    is Action.PromptIndexLoaded -> Reduced(
+        if (state.session?.id == action.sessionID) state.copy(indexedPrompts = action.prompts, hasIndexedPrompts = action.isComplete) else state,
+    )
 
     Action.SessionMediaLoadEarlierTapped -> sessionMediaLoadEarlier(state)
 
@@ -156,33 +162,48 @@ private fun SessionFeature.followSessionMediaEarlier(reduced: Reduced<SessionFea
     return Reduced(next.state, Effect.merge(reduced.effect, next.effect))
 }
 
+/** Reads every prompt of the session, newest page first, sending the list after each page. */
+private fun SessionFeature.loadPromptIndex(state: SessionFeature.State): Effect<Action> {
+    val sessionID = state.session?.id ?: return Effect.none()
+    if (state.hasIndexedPrompts) return Effect.none()
+    val server = state.server
+    val client = openCodeClient
+    return Effect.run<Action> { send ->
+        var prompts = emptyList<RailPrompt>()
+        var cursor: String? = null
+        while (currentCoroutineContext().isActive) {
+            val page = try {
+                client.promptPage(server, sessionID, cursor)
+            } catch (_: OpenCodeClientError) {
+                return@run
+            }
+            prompts = railPrompts(page.items) + prompts
+            val next = page.next?.takeIf { page.items.isNotEmpty() && it != cursor }
+            send(Action.PromptIndexLoaded(sessionID, prompts, isComplete = next == null))
+            cursor = next ?: return@run
+        }
+    }.cancellable(CancelID.PromptIndex, cancelInFlight = true)
+}
+
 /**
- * The prompt rail's jump: a rendered prompt needs nothing, a loaded one only widens the window to
- * its row, and an unloaded one pages back towards it ([State.pendingPromptRevealID] keeps the
- * pages coming until it lands).
+ * The prompt rail's jump. A loaded prompt is armed for the list to scroll to; any other one stays
+ * in [SessionFeature.State.pendingPromptRevealID] while older pages come in, including one already
+ * on its way.
  */
-private fun SessionFeature.promptReveal(
-    state: SessionFeature.State,
-    messageID: String,
-): Reduced<SessionFeature.State, Action> {
-    if (state.visibleItems.any { TranscriptEntry.promptID(it) == messageID }) {
-        return Reduced(state.copy(revealPromptID = messageID))
-    }
-
-    val loadedIndex = state.items.indexOfFirst { TranscriptEntry.promptID(it) == messageID }
-    if (loadedIndex >= 0) return Reduced(widenWindowToPrompt(state, loadedIndex).copy(revealPromptID = messageID))
-
-    if (state.isLoadingEarlier || !state.hasEarlierItems) return Reduced(state)
-    val loaded = loadEarlierHistory(state.copy(pendingPromptRevealID = messageID))
+private fun SessionFeature.promptReveal(state: SessionFeature.State, messageID: String): Reduced<SessionFeature.State, Action> {
+    val index = state.items.indexOfFirst { TranscriptEntry.promptID(it) == messageID }
+    if (index >= 0) return Reduced(state.armingReveal(messageID, index), Effect.cancel(CancelID.WindowReset))
+    if (state.session == null || state.earlierHistory == EarlierHistory.Exhausted) return Reduced(state.copy(pendingPromptRevealID = null))
+    val loaded = loadEarlierHistory(state.copy(pendingPromptRevealID = messageID), fillsWindow = false)
     return Reduced(loaded.state, Effect.merge(Effect.cancel(CancelID.WindowReset), loaded.effect))
 }
 
-/** The window reaches the prompt's row and stays pinned while the reader is back there. */
-private fun widenWindowToPrompt(state: SessionFeature.State, index: Int): SessionFeature.State =
-    state.copy(
-        visibleLimit = state.items.size - index,
-        browsingWindowStartID = state.browsingWindowStartID ?: state.items[index].id,
-    )
+/** Widens the window to the prompt at [index] and asks the list to scroll to it. */
+private fun SessionFeature.State.armingReveal(messageID: String, index: Int): SessionFeature.State {
+    val armed = copy(pendingPromptRevealID = null, revealPromptID = messageID)
+    if (index >= windowStart) return armed
+    return armed.copy(visibleLimit = items.size - index, browsingWindowStartID = items[index].id)
+}
 
 private fun earlierPhase(state: SessionFeature.State): String = when (state.earlierHistory) {
     EarlierHistory.UnknownEdge -> "unknown-edge"
@@ -202,7 +223,9 @@ private fun SessionFeature.earlierHistoryResponse(
     if (state.session?.id != sessionID || state.earlierHistoryGeneration != action.generation ||
         loading == null || loading.cursor != cursor
     ) {
-        return Reduced(state)
+        // A refresh dropped this page while the rail was paging back: carry on from where it left history.
+        val pending = state.pendingPromptRevealID
+        return if (pending != null && loading == null && state.session?.id == sessionID) promptReveal(state, pending) else Reduced(state)
     }
     val reachedLoadedItems = loading.reachedLoadedItems
     val retryPhase: EarlierHistory = if (reachedLoadedItems) EarlierHistory.Paging(cursor) else EarlierHistory.SeekingOverlap(cursor)
@@ -225,7 +248,7 @@ private fun SessionFeature.earlierHistoryResponse(
         s = s.copy(pendingPromptRevealID = null)
     } else {
         if (page.next != null && page.next == cursor) {
-            return Reduced(s.copy(earlierHistoryError = localized(R.string.session_load_earlier_failed)))
+            return Reduced(s.copy(earlierHistoryError = localized(R.string.session_load_earlier_failed), pendingPromptRevealID = null))
         }
         val merged = SessionFeature.mergeOlderPage(
             page.items, s.items, before = s.earlierHistoryInsertionID, reachedLoadedItems = reachedLoadedItems,
@@ -252,29 +275,13 @@ private fun SessionFeature.earlierHistoryResponse(
                     s.copy(
                         earlierHistory = EarlierHistory.SeekingOverlap(null),
                         earlierHistoryError = localized(R.string.session_load_earlier_failed),
+                        pendingPromptRevealID = null,
                     ),
                 )
             }
             s = s.copy(earlierHistory = page.next?.let { EarlierHistory.SeekingOverlap(it) } ?: EarlierHistory.Exhausted)
         }
         s = s.copy(earlierHistoryError = null).pinBrowsingWindowIfNeeded()
-
-        val pending = s.pendingPromptRevealID
-        if (pending != null) {
-            val pendingIndex = s.items.indexOfFirst { TranscriptEntry.promptID(it) == pending }
-            when {
-                pendingIndex >= 0 -> s = widenWindowToPrompt(s.copy(pendingPromptRevealID = null, revealPromptID = pending), pendingIndex)
-                s.earlierHistoryError != null || s.earlierHistory == EarlierHistory.Exhausted ->
-                    s = s.copy(pendingPromptRevealID = null)
-                else -> {
-                    val next = loadEarlierHistory(s)
-                    return Reduced(
-                        next.state,
-                        Effect.merge(sessionLinksIn(added), next.effect),
-                    )
-                }
-            }
-        }
     }
     // The first cursor page mostly overlaps the newest REST window. Keep filling the visible limit
     // the user already requested instead of relying on another top-edge callback during the
@@ -284,31 +291,22 @@ private fun SessionFeature.earlierHistoryResponse(
     val mark = s.newMessages
     val publishes = mark != previousMark || SessionFeature.cacheTailIDs(s) != cachedTail ||
         (markWasFirst && mark != null && mark.itemID != s.items.firstOrNull()?.id)
-    if (s.loadAllHistory && (s.earlierHistory == EarlierHistory.Exhausted || s.earlierHistoryError != null)) {
-        s = s.copy(loadAllHistory = false)
+    val landed: Effect<Action> = Effect.merge(
+        sessionLinksIn(added),
+        if (publishes) Effect.send(Action.AcceptedTranscriptUpdated(sessionID = sessionID, items = s.cacheableItems)) else Effect.none(),
+    )
+    val pending = s.pendingPromptRevealID
+    if (pending != null) {
+        val reveal = promptReveal(s, pending)
+        return Reduced(reveal.state, Effect.merge(landed, reveal.effect))
     }
-
     return Reduced(
         s,
         Effect.merge(
-            sessionLinksIn(added),
-            if (publishes) Effect.send(Action.AcceptedTranscriptUpdated(sessionID = sessionID, items = s.cacheableItems)) else Effect.none(),
+            landed,
             if (s.earlierHistory != EarlierHistory.Exhausted && s.visibleLimit >= s.items.size) Effect.send(Action.FillEarlierHistory) else Effect.none(),
-            continueLoadAll(s),
         ),
     )
-}
-
-/**
- * The prompt rail wants every sent prompt from entry on, so [Action.LoadAllHistory] pages back until the
- * server runs out: each landed page widens the window over everything loaded and asks for the next. The
- * Session Media search owns paging while it runs.
- */
-private fun SessionFeature.continueLoadAll(state: SessionFeature.State): Effect<Action> {
-    if (!state.loadAllHistory || state.sessionMediaEarlier != null) return Effect.none()
-    val widened = if (state.visibleLimit < state.items.size) state.copy(visibleLimit = state.items.size) else state
-    val loaded = loadEarlierHistory(widened)
-    return if (loaded.state.isLoadingEarlier) loaded.effect else Effect.none()
 }
 
 private fun SessionFeature.transcriptResponse(
@@ -335,7 +333,6 @@ private fun SessionFeature.transcriptResponse(
             Effect.send(Action.AcceptedTranscriptUpdated(sessionID = sessionID, items = s.cacheableItems)),
             // An empty transcript never renders a content frame of its own.
             if (completedInitialRequest && s.items.isEmpty()) Effect.send(Action.FirstContentFrameRendered) else Effect.none(),
-            continueLoadAll(s),
         ),
     )
 }
@@ -397,10 +394,11 @@ internal fun <Item, ID> SessionFeature.Companion.mergeOlderPage(
     return result
 }
 
-private fun SessionFeature.loadEarlierHistory(state: SessionFeature.State): Reduced<SessionFeature.State, Action> {
+/** [fillsWindow]: reads only once the window shows every loaded row. */
+private fun SessionFeature.loadEarlierHistory(state: SessionFeature.State, fillsWindow: Boolean = true): Reduced<SessionFeature.State, Action> {
     val sessionID = state.session?.id
     if (state.isLoadingEarlier || !state.hasEarlierItems || sessionID == null ||
-        state.visibleLimit < state.items.size || state.earlierHistory == EarlierHistory.Exhausted
+        (fillsWindow && state.visibleLimit < state.items.size) || state.earlierHistory == EarlierHistory.Exhausted
     ) {
         return Reduced(state)
     }

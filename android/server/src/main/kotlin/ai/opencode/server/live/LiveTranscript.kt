@@ -103,6 +103,19 @@ internal suspend fun requestHistoryPage(server: OpenCodeServer, sessionID: Strin
     return page
 }
 
+internal const val PROMPT_PAGE_LIMIT = 100
+
+/** A newest-first page of only the session's prompts. The server wants the same filter with every cursor. */
+internal suspend fun requestPromptPage(server: OpenCodeServer, sessionID: String, cursor: String?): OpenCodeTranscriptPage {
+    val data = perform(
+        "/api/session/$sessionID/message",
+        query = listOf("type" to "user", "limit" to "$PROMPT_PAGE_LIMIT", if (cursor != null) "cursor" to cursor else "order" to "desc"),
+        timeout = 20.seconds,
+        server = server,
+    )
+    return withContext(Dispatchers.Default) { decodeTranscriptPage(data.data, null) }
+}
+
 /** Records the page's context and cursor for an enclosing [TranscriptContextCapture]. */
 fun decodeTranscript(data: ByteArray): List<OpenCodeTranscriptItem> =
     decodeTranscriptPage(data, TranscriptContextCapture.current.currentBlocking()).items

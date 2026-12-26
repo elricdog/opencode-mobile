@@ -187,10 +187,11 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         val browsingWindowStartID: String? = null,
         /** A prompt the rail is paging back towards, until it is loaded and in the window. */
         val pendingPromptRevealID: String? = null,
-        /** A prompt whose row is drawn and ready for the list to scroll to; the view consumes it. */
+        /** A prompt in the window for the list to scroll to; the list consumes it. */
         val revealPromptID: String? = null,
-        /** The prompt rail asked for every loaded page of history; pages keep coming until exhausted. */
-        val loadAllHistory: Boolean = false,
+        /** Every prompt the server has, oldest first, read apart from the transcript's pages. */
+        val indexedPrompts: List<RailPrompt> = emptyList(),
+        val hasIndexedPrompts: Boolean = false,
         val earlierHistory: EarlierHistory = EarlierHistory.UnknownEdge,
         val earlierHistoryError: String? = null,
         /** An automatic page failed offline; page again quietly once the connection is back. */
@@ -586,10 +587,11 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data object FillEarlierHistory : Action
         /** The prompt rail asked for one of its prompts: page back until it is loaded and in the window. */
         data class PromptRevealTapped(val messageID: String) : Action
-        /** The view scrolled to [State.revealPromptID]'s row; clear it so the next tap re-arms. */
-        data object PromptRevealConsumed : Action
-        /** The prompt rail opened on a session: page back through all of its history. */
-        data object LoadAllHistory : Action
+        /** The list is done with [State.revealPromptID], so the same prompt can be asked for again. */
+        data class PromptRevealConsumed(val messageID: String) : Action
+        /** The prompt rail is on a session, or its first read landed: list its prompts. */
+        data object PromptRailAppeared : Action
+        data class PromptIndexLoaded(val sessionID: String, val prompts: List<RailPrompt>, val isComplete: Boolean) : Action
         data class EarlierHistoryResponse(
             val sessionID: String,
             val generation: Int,
@@ -1065,6 +1067,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data object AutocompleteCommandWait : CancelID
         data object Agents : CancelID
         data object WindowReset : CancelID
+        data object PromptIndex : CancelID
         data object ReadAloud : CancelID
     }
 

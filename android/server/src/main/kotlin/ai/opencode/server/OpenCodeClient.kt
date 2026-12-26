@@ -37,6 +37,7 @@ import ai.opencode.server.live.requestForkSession
 import ai.opencode.server.live.requestGetSession
 import ai.opencode.server.live.requestHealth
 import ai.opencode.server.live.requestHistoryPage
+import ai.opencode.server.live.requestPromptPage
 import ai.opencode.server.live.requestHomeAttentionSharingWindows
 import ai.opencode.server.live.requestHomeSnapshotSharingWindows
 import ai.opencode.server.live.requestIntegrationOAuthStatus
@@ -265,6 +266,8 @@ data class OpenCodeClient(
     /** The `SessionTransfer` JSON body (`{"data": {"info", "messages"}}`). */
     val exportSession: suspend (server: OpenCodeServer, sessionID: String) -> ByteArray,
     val historyPage: suspend (server: OpenCodeServer, sessionID: String, cursor: String?) -> OpenCodeTranscriptPage,
+    /** Like [historyPage], with only the prompts. */
+    val promptPage: suspend (server: OpenCodeServer, sessionID: String, cursor: String?) -> OpenCodeTranscriptPage,
     /** Settings › Developer › Server Details: MCP servers, skills, and sign-ins for the server's own location. */
     val serverCapabilities: suspend (server: OpenCodeServer) -> OpenCodeServerCapabilities,
     val setMCPConnected: suspend (server: OpenCodeServer, name: String, connected: Boolean) -> Unit,
@@ -435,6 +438,7 @@ data class OpenCodeClient(
             forkSession = ::requestForkSession,
             exportSession = ::requestExportSession,
             historyPage = ::requestHistoryPage,
+            promptPage = ::requestPromptPage,
             serverCapabilities = ::requestServerCapabilities,
             setMCPConnected = ::requestSetMCPConnected,
             mcpAppResource = ::requestMCPAppResource,
@@ -545,6 +549,7 @@ data class OpenCodeClient(
                     forkSession = { _, _ -> unimplemented("forkSession") },
                     exportSession = { _, _ -> unimplemented("exportSession") },
                     historyPage = { _, _, _ -> unimplemented("historyPage") },
+                    promptPage = { _, _, _ -> unimplemented("promptPage") },
                     serverCapabilities = { OpenCodeServerCapabilities.empty },
                     setMCPConnected = { _, _, _ -> },
                     mcpAppResource = { _, _, _, _, _ -> unimplemented("mcpAppResource") },

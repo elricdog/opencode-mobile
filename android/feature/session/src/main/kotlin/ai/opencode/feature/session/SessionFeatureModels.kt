@@ -397,6 +397,10 @@ private fun SessionFeature.familyPicked(id: String, state: State): Reduced<State
         activePicker = null,
         visibleLimit = SessionFeature.baseVisibleLimit,
         browsingWindowStartID = null,
+        pendingPromptRevealID = null,
+        revealPromptID = null,
+        indexedPrompts = emptyList(),
+        hasIndexedPrompts = false,
         earlierHistory = State.EarlierHistory.UnknownEdge,
         earlierHistoryInsertionID = null,
         earlierHistoryError = null,
@@ -420,6 +424,7 @@ private fun SessionFeature.familyPicked(id: String, state: State): Reduced<State
         Effect.merge(
             Effect.merge(state.sideQuestions.map { Effect.cancel(CancelID.SideQuestion(it.id)) }),
             Effect.cancel(CancelID.EarlierHistory),
+            Effect.cancel(CancelID.PromptIndex),
             Effect.cancel(CancelID.PromptEcho),
             Effect.cancel(CancelID.InboxFetch),
             Effect.cancel(CancelID.AutocompleteCatalog),
