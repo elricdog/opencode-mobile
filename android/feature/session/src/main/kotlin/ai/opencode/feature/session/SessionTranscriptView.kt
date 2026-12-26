@@ -254,20 +254,18 @@ fun SessionTranscriptView(
     val safeTop = WindowInsets.statusBarsIgnoringVisibility.inContainer().asPaddingValues().calculateTopPadding()
     val bottomObstruction = WindowInsets.ime.union(WindowInsets.bottomSafeArea).inContainer().asPaddingValues().calculateBottomPadding()
 
-    // The rail lists every loaded prompt; a tap pages back towards one until its row is drawn, then the
+    // The rail lists every loaded prompt; the reducer arms revealPromptID once its row is drawn, and the
     // list scrolls to it.
     val railItems by store.observe { it.items }
     val railPrompts = remember(railItems) { railPromptsFromItems(railItems) }
-    var pendingRevealID by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(projection.configuration.entries, pendingRevealID) {
-        val id = pendingRevealID ?: return@LaunchedEffect
-        val drawn = projection.configuration.entries.any { entry ->
-            entry.userMessageID == id || (entry is TranscriptEntry.Single && TranscriptEntry.promptID(entry.item) == id)
-        }
-        if (drawn) {
-            scrollEdgeBridge.revealPrompt(id)
-            pendingRevealID = null
-        }
+    // The rail shows every prompt of the session, so opening one pages its whole history in.
+    val sessionID = projection.configuration.sessionID
+    LaunchedEffect(sessionID) { if (sessionID != null) store.send(Action.LoadAllHistory) }
+    val revealRequest by store.observe { it.revealPromptID }
+    LaunchedEffect(revealRequest) {
+        val id = revealRequest ?: return@LaunchedEffect
+        scrollEdgeBridge.revealPrompt(id)
+        store.send(Action.PromptRevealConsumed)
     }
 
     // Separate from the projection, so geometry and jumps never rebuild the configuration.
@@ -292,10 +290,7 @@ fun SessionTranscriptView(
             )
             SessionPromptRail(
                 prompts = railPrompts,
-                onReveal = { id ->
-                    store.send(Action.PromptRevealTapped(id))
-                    pendingRevealID = id
-                },
+                onReveal = { store.send(Action.PromptRevealTapped(it)) },
                 modifier = Modifier.matchParentSize(),
             )
         }

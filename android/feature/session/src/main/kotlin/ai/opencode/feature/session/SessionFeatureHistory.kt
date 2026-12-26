@@ -81,6 +81,18 @@ internal fun SessionFeature.reduceHistory(
 
     is Action.PromptRevealTapped -> promptReveal(state, action.messageID)
 
+    Action.PromptRevealConsumed -> Reduced(state.copy(revealPromptID = null))
+
+    Action.LoadAllHistory -> {
+        if (state.session == null || state.loadAllHistory) {
+            Reduced(state)
+        } else {
+            val widened = if (state.visibleLimit < state.items.size) state.copy(visibleLimit = state.items.size) else state
+            val started = loadEarlierHistory(widened.copy(loadAllHistory = true))
+            Reduced(started.state, Effect.merge(Effect.cancel(CancelID.WindowReset), started.effect))
+        }
+    }
+
     Action.SessionMediaLoadEarlierTapped -> sessionMediaLoadEarlier(state)
 
     is Action.EarlierHistoryResponse -> followSessionMediaEarlier(earlierHistoryResponse(state, action))
@@ -153,10 +165,12 @@ private fun SessionFeature.promptReveal(
     state: SessionFeature.State,
     messageID: String,
 ): Reduced<SessionFeature.State, Action> {
-    if (state.visibleItems.any { TranscriptEntry.promptID(it) == messageID }) return Reduced(state)
+    if (state.visibleItems.any { TranscriptEntry.promptID(it) == messageID }) {
+        return Reduced(state.copy(revealPromptID = messageID))
+    }
 
     val loadedIndex = state.items.indexOfFirst { TranscriptEntry.promptID(it) == messageID }
-    if (loadedIndex >= 0) return Reduced(widenWindowToPrompt(state, loadedIndex))
+    if (loadedIndex >= 0) return Reduced(widenWindowToPrompt(state, loadedIndex).copy(revealPromptID = messageID))
 
     if (state.isLoadingEarlier || !state.hasEarlierItems) return Reduced(state)
     val loaded = loadEarlierHistory(state.copy(pendingPromptRevealID = messageID))
@@ -249,7 +263,7 @@ private fun SessionFeature.earlierHistoryResponse(
         if (pending != null) {
             val pendingIndex = s.items.indexOfFirst { TranscriptEntry.promptID(it) == pending }
             when {
-                pendingIndex >= 0 -> s = widenWindowToPrompt(s.copy(pendingPromptRevealID = null), pendingIndex)
+                pendingIndex >= 0 -> s = widenWindowToPrompt(s.copy(pendingPromptRevealID = null, revealPromptID = pending), pendingIndex)
                 s.earlierHistoryError != null || s.earlierHistory == EarlierHistory.Exhausted ->
                     s = s.copy(pendingPromptRevealID = null)
                 else -> {
@@ -270,14 +284,31 @@ private fun SessionFeature.earlierHistoryResponse(
     val mark = s.newMessages
     val publishes = mark != previousMark || SessionFeature.cacheTailIDs(s) != cachedTail ||
         (markWasFirst && mark != null && mark.itemID != s.items.firstOrNull()?.id)
+    if (s.loadAllHistory && (s.earlierHistory == EarlierHistory.Exhausted || s.earlierHistoryError != null)) {
+        s = s.copy(loadAllHistory = false)
+    }
+
     return Reduced(
         s,
         Effect.merge(
             sessionLinksIn(added),
             if (publishes) Effect.send(Action.AcceptedTranscriptUpdated(sessionID = sessionID, items = s.cacheableItems)) else Effect.none(),
             if (s.earlierHistory != EarlierHistory.Exhausted && s.visibleLimit >= s.items.size) Effect.send(Action.FillEarlierHistory) else Effect.none(),
+            continueLoadAll(s),
         ),
     )
+}
+
+/**
+ * The prompt rail wants every sent prompt from entry on, so [Action.LoadAllHistory] pages back until the
+ * server runs out: each landed page widens the window over everything loaded and asks for the next. The
+ * Session Media search owns paging while it runs.
+ */
+private fun SessionFeature.continueLoadAll(state: SessionFeature.State): Effect<Action> {
+    if (!state.loadAllHistory || state.sessionMediaEarlier != null) return Effect.none()
+    val widened = if (state.visibleLimit < state.items.size) state.copy(visibleLimit = state.items.size) else state
+    val loaded = loadEarlierHistory(widened)
+    return if (loaded.state.isLoadingEarlier) loaded.effect else Effect.none()
 }
 
 private fun SessionFeature.transcriptResponse(
@@ -304,6 +335,7 @@ private fun SessionFeature.transcriptResponse(
             Effect.send(Action.AcceptedTranscriptUpdated(sessionID = sessionID, items = s.cacheableItems)),
             // An empty transcript never renders a content frame of its own.
             if (completedInitialRequest && s.items.isEmpty()) Effect.send(Action.FirstContentFrameRendered) else Effect.none(),
+            continueLoadAll(s),
         ),
     )
 }

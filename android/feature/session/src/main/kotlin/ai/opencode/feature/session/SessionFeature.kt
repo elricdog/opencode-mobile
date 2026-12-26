@@ -187,6 +187,10 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         val browsingWindowStartID: String? = null,
         /** A prompt the rail is paging back towards, until it is loaded and in the window. */
         val pendingPromptRevealID: String? = null,
+        /** A prompt whose row is drawn and ready for the list to scroll to; the view consumes it. */
+        val revealPromptID: String? = null,
+        /** The prompt rail asked for every loaded page of history; pages keep coming until exhausted. */
+        val loadAllHistory: Boolean = false,
         val earlierHistory: EarlierHistory = EarlierHistory.UnknownEdge,
         val earlierHistoryError: String? = null,
         /** An automatic page failed offline; page again quietly once the connection is back. */
@@ -582,6 +586,10 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data object FillEarlierHistory : Action
         /** The prompt rail asked for one of its prompts: page back until it is loaded and in the window. */
         data class PromptRevealTapped(val messageID: String) : Action
+        /** The view scrolled to [State.revealPromptID]'s row; clear it so the next tap re-arms. */
+        data object PromptRevealConsumed : Action
+        /** The prompt rail opened on a session: page back through all of its history. */
+        data object LoadAllHistory : Action
         data class EarlierHistoryResponse(
             val sessionID: String,
             val generation: Int,
