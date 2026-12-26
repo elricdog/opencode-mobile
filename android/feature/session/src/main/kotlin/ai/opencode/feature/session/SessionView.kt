@@ -1047,6 +1047,7 @@ private fun SessionSheets(store: StoreOf<State, Action>, listContext: SessionLis
     }
 
     val sheet = store.rememberOptionalScope({ it.sessionSheet }, Action::SessionSheet)
+    val notepadScope = store.rememberOptionalScope({ it.notepad }, Action::Notepad)
     // The Session sheet's content, composed and measured ahead of its first open.
     SessionSheetPrewarm(
         enabled = activePicker == null,
@@ -1115,6 +1116,9 @@ private fun SessionSheets(store: StoreOf<State, Action>, listContext: SessionLis
                 onClose = dismiss,
                 onOpenURL = { store.send(Action.LinkTapped(it)) },
             )
+        }
+        State.ActivePicker.notepad -> if (notepadScope != null) {
+            NotepadSheetView(notepad = notepadScope, onDismissRequest = dismiss)
         }
         null -> Unit
     }

@@ -6,6 +6,7 @@ import ai.opencode.core.motion.Motion
 import ai.opencode.core.ui.OpenCodeIcon
 import ai.opencode.core.ui.OpenCodeTextStyles
 import ai.opencode.core.ui.OpenCodeTheme
+import ai.opencode.core.ui.SFSymbol
 import ai.opencode.feature.media.TranscriptMetrics
 import ai.opencode.feature.transcript.R
 import ai.opencode.feature.transcript.markdown.OpenCodeMarkdownBlock
@@ -14,7 +15,9 @@ import ai.opencode.feature.transcript.user.transcriptDragSource
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
@@ -33,6 +36,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -79,24 +83,54 @@ object ReplyCopyGlyph {
 /**
  * Under a finished reply: copy the whole reply as Markdown (iOS `ReplyActions`). The reply's
  * texts are parsed and serialized at tap time; `SessionFeature` plays `.tap` and writes the
- * clipboard for `TranscriptAction.CopyTextTapped`, as on iOS.
+ * clipboard for `TranscriptAction.CopyTextTapped`, as on iOS. [onListen], when given, adds a
+ * speaker glyph that reads the reply aloud (ServerIA); the session owns the playback.
  */
 @Composable
-fun ReplyActions(texts: List<String>, modifier: Modifier = Modifier, onCopy: (String) -> Unit) {
+fun ReplyActions(texts: List<String>, modifier: Modifier = Modifier, onCopy: (String) -> Unit, onListen: ((String) -> Unit)? = null) {
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (!copied) return@LaunchedEffect
         delay(1_500)
         copied = false
     }
+    val markdown = remember(texts) { OpenCodeMarkdownBlock.markdown(texts.flatMap { OpenCodeMarkdownBlock.blocks(it) }) }
     val copy = {
-        onCopy(OpenCodeMarkdownBlock.markdown(texts.flatMap { OpenCodeMarkdownBlock.blocks(it) }))
+        onCopy(markdown)
         copied = true
     }
     // Dragging the glyph carries the reply as Markdown (iOS `.markdownBlocks(blocks)`).
     val dragPayload = remember(texts) { TranscriptDragPayload.MarkdownBlocks(texts.flatMap { OpenCodeMarkdownBlock.blocks(it) }) }
     val label = if (copied) stringResource(CoreR.string.common_copied) else stringResource(R.string.transcript_reply_copy_description)
-    // Its slot already starts 15 dp out from the text, 1 dp from the screen's edge; the target goes no further.
+    if (onListen == null) {
+        // The lone copy glyph keeps its exact iOS position; the outer modifier lands on it.
+        ReplyCopyGlyphSlot(copied, modifier, copy, dragPayload, label)
+        return
+    }
+    val listen = { onListen(markdown) }
+    val listenLabel = stringResource(R.string.transcript_reply_listen_description)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        ReplyCopyGlyphSlot(copied, Modifier, copy, dragPayload, label)
+        Box(
+            Modifier
+                .width(ReplyCopyGlyph.slot)
+                .height(ReplyCopyGlyph.targetBottom)
+                .clickable(role = Role.Button, onClick = listen)
+                .semantics {
+                    contentDescription = listenLabel
+                    role = Role.Button
+                    onClick { listen(); true }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            OpenCodeIcon(SFSymbol.SpeakerWave2, contentDescription = null, size = 17.dp, tint = OpenCodeTheme.colors.secondaryText)
+        }
+    }
+}
+
+/** The reply's copy glyph in its tuned slot and hit target (iOS `ReplyCopyGlyph`). */
+@Composable
+private fun ReplyCopyGlyphSlot(copied: Boolean, modifier: Modifier, copy: () -> Unit, dragPayload: TranscriptDragPayload, label: String) {
     ReplyCopyGlyph.Glyph(
         copied = copied,
         modifier = modifier

@@ -9,6 +9,7 @@ import ai.opencode.server.model.OpenCodeFormRequest
 import ai.opencode.server.model.OpenCodeFormValue
 import ai.opencode.server.model.OpenCodeGoal
 import ai.opencode.server.model.OpenCodeJob
+import ai.opencode.server.model.OpenCodeModelRef
 import ai.opencode.server.model.OpenCodePendingRequests
 import ai.opencode.server.model.OpenCodePermissionReply
 import ai.opencode.server.model.OpenCodePermissionRequest
@@ -27,6 +28,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import java.util.Base64
 import kotlin.time.Duration.Companion.seconds
 
 /** A location-scoped read boots that location's service graph (MCP processes too) on first touch. */
@@ -272,6 +274,27 @@ internal suspend fun requestGenerate(server: OpenCodeServer, sessionID: String, 
         "/api/session/$sessionID/generate",
         method = "POST",
         body = encodedBody(GenerateBody(prompt)),
+        timeout = 120.seconds,
+        retry = RetryPolicy.once,
+        server = server,
+    ).data.text
+
+@Serializable private data class TranscriptionBody(
+    val model: OpenCodeModelRef,
+    val audio: Audio,
+    val language: String? = null,
+) {
+    @Serializable data class Audio(val data: String, val mime: String)
+}
+
+@Serializable private data class TranscriptionPayload(val text: String)
+
+/** Transcribes recorded audio with the server's transcription model, which holds the provider credential. Sent once: a retry is another model call. */
+internal suspend fun requestTranscribe(server: OpenCodeServer, model: OpenCodeModelRef, audio: ByteArray, mime: String): String =
+    request<DataPayload<TranscriptionPayload>>(
+        "/api/experimental/generate/transcription",
+        method = "POST",
+        body = encodedBody(TranscriptionBody(model, TranscriptionBody.Audio(Base64.getEncoder().encodeToString(audio), mime))),
         timeout = 120.seconds,
         retry = RetryPolicy.once,
         server = server,

@@ -255,22 +255,30 @@ fun SessionTranscriptView(
     val bottomObstruction = WindowInsets.ime.union(WindowInsets.bottomSafeArea).inContainer().asPaddingValues().calculateBottomPadding()
     // Separate from the projection, so geometry and jumps never rebuild the configuration.
     CompositionLocalProvider(LocalTranscriptRowSlots provides rowSlots) {
-        TranscriptList(
-            configuration = projection.configuration,
-            send = send,
-            modifier = modifier.fillMaxSize().nestedScroll(dismissOnDrag),
-            contentPadding = AboveComposerPadding(safeTop + top.contentTop.dp, bottomObstruction, scrollEdgeBridge),
-            jumpRequest = scrollEdgeBridge.jumpRequest,
-            onShowsJumpButtonChanged = {
-                host?.showsJumpButton = it
-                scrollEdgeBridge.reportedShowsJumpButton = it
-            },
-            slots = slots,
-            layoutTuning = TranscriptTunables.layoutSnapshot(),
-            onScrolledUnderHeader = { scrollEdgeBridge.scrolled(underHeader = it, revealDistance = top.revealDistance) },
-            borrowedDrag = scrollEdgeBridge.borrowedDrag,
-            onHidesChanged = { host?.veilsJumpButton = it },
-        )
+        Box(modifier.fillMaxSize()) {
+            TranscriptList(
+                configuration = projection.configuration,
+                send = send,
+                modifier = Modifier.fillMaxSize().nestedScroll(dismissOnDrag),
+                contentPadding = AboveComposerPadding(safeTop + top.contentTop.dp, bottomObstruction, scrollEdgeBridge),
+                jumpRequest = scrollEdgeBridge.jumpRequest,
+                promptReveal = scrollEdgeBridge.promptReveal,
+                onShowsJumpButtonChanged = {
+                    host?.showsJumpButton = it
+                    scrollEdgeBridge.reportedShowsJumpButton = it
+                },
+                slots = slots,
+                layoutTuning = TranscriptTunables.layoutSnapshot(),
+                onScrolledUnderHeader = { scrollEdgeBridge.scrolled(underHeader = it, revealDistance = top.revealDistance) },
+                borrowedDrag = scrollEdgeBridge.borrowedDrag,
+                onHidesChanged = { host?.veilsJumpButton = it },
+            )
+            SessionPromptRail(
+                entries = projection.configuration.entries,
+                onReveal = scrollEdgeBridge::revealPrompt,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
     }
 
     // Starting Up and the finale end on time, and a remount never replays them.
@@ -658,6 +666,7 @@ object SessionTranscriptView {
         // Since You Left was removed in iOS cd6be7c6; the transcript's action goes with it.
         TranscriptAction.ShowEarlierTapped -> Action.ShowEarlierTapped
         is TranscriptAction.CopyTextTapped -> Action.CopyTextTapped(action.text)
+        is TranscriptAction.ListenTapped -> Action.ListenTapped(action.text)
         is TranscriptAction.QuoteTextTapped -> Action.QuoteTextTapped(action.text)
         is TranscriptAction.LinkMenu -> Action.LinkMenu(action.action, action.url)
         is TranscriptAction.LinkTapped -> Action.LinkTapped(action.url)

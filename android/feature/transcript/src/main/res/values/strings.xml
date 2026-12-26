@@ -50,6 +50,7 @@
 
     <!-- Reply actions -->
     <string name="transcript_reply_copy_description">Copy reply</string>
+    <string name="transcript_reply_listen_description">Read reply aloud</string>
 
     <!-- Run errors and undo -->
     <string name="transcript_run_error_copy">Copy Error</string>

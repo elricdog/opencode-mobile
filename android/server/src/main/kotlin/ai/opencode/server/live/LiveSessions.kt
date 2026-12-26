@@ -7,6 +7,7 @@ import ai.opencode.server.OpenCodeClientError
 import ai.opencode.server.OpenCodeServer
 import ai.opencode.server.R
 import ai.opencode.server.SelfViewReceipts
+import ai.opencode.server.model.OpenCodeJSONValue
 import ai.opencode.server.model.OpenCodeSession
 import ai.opencode.server.model.OpenCodeSessionPage
 import ai.opencode.server.model.OpenCodeSessionPageRequest
@@ -156,6 +157,20 @@ internal suspend fun requestRenameSession(server: OpenCodeServer, sessionID: Str
         body = encodedBody(TitleBody(title)),
         timeout = if (title.isEmpty()) 60.seconds else 10.seconds,
         idempotency = if (title.isEmpty()) RequestIdempotency.Unsafe else RequestIdempotency.Idempotent,
+        server = server,
+    )
+}
+
+@Serializable private data class MetadataBody(val metadata: Map<String, OpenCodeJSONValue>)
+
+/** Writes the session's metadata (the notepad rides under its `notepad` key), as the desktop's does. */
+internal suspend fun requestUpdateSessionMetadata(server: OpenCodeServer, sessionID: String, metadata: Map<String, OpenCodeJSONValue>) {
+    perform(
+        "/api/session/$sessionID",
+        method = "PATCH",
+        body = encodedBody(MetadataBody(metadata)),
+        timeout = 10.seconds,
+        idempotency = RequestIdempotency.Idempotent,
         server = server,
     )
 }

@@ -55,6 +55,7 @@ import ai.opencode.server.live.requestPendingInputs
 import ai.opencode.server.live.requestPrimaryAgents
 import ai.opencode.server.live.requestRedeemPairing
 import ai.opencode.server.live.requestRenameSession
+import ai.opencode.server.live.requestUpdateSessionMetadata
 import ai.opencode.server.live.requestReplyForm
 import ai.opencode.server.live.requestMutedPushSessions
 import ai.opencode.server.live.requestOffersPush
@@ -86,6 +87,7 @@ import ai.opencode.server.live.requestStopShell
 import ai.opencode.server.live.requestRunningJobs
 import ai.opencode.server.live.requestCancelJob
 import ai.opencode.server.live.requestGenerate
+import ai.opencode.server.live.requestTranscribe
 import ai.opencode.server.live.requestGoal
 import ai.opencode.server.live.requestSwitchAgent
 import ai.opencode.server.live.requestSwitchModel
@@ -105,6 +107,7 @@ import ai.opencode.server.model.OpenCodeAutomation
 import ai.opencode.server.model.OpenCodeAutomationCreateInput
 import ai.opencode.server.model.OpenCodeAutomationUpdateInput
 import ai.opencode.server.model.OpenCodeContextReading
+import ai.opencode.server.model.OpenCodeJSONValue
 import ai.opencode.server.model.OpenCodeDelivery
 import ai.opencode.server.model.OpenCodeDirectoryListing
 import ai.opencode.server.model.OpenCodeFileReference
@@ -241,6 +244,8 @@ data class OpenCodeClient(
     /** Reads the session's newest messages for the context the last reply filled. */
     val contextUsage: suspend (server: OpenCodeServer, sessionID: String) -> OpenCodeContextReading,
     val renameSession: suspend (server: OpenCodeServer, sessionID: String, title: String) -> Unit,
+    /** Writes the session's metadata (the notepad rides under its `notepad` key), as the desktop's does. */
+    val updateSessionMetadata: suspend (server: OpenCodeServer, sessionID: String, metadata: Map<String, OpenCodeJSONValue>) -> Unit,
     /** Moves the session to another folder on the computer (`POST …/move`), at once when its own folder is gone. */
     val moveSession: suspend (server: OpenCodeServer, sessionID: String, directory: String) -> Unit,
     /** Archives the session (`PATCH {archived: true}`), as the desktop Inbox does. */
@@ -351,6 +356,13 @@ data class OpenCodeClient(
      * (`PUT` or `DELETE /api/experimental/push/device/:deviceID/session/:sessionID`).
      */
     val setPushSessionMuted: suspend (server: OpenCodeServer, deviceID: String, sessionID: String, muted: Boolean) -> Unit,
+    /**
+     * Transcribes recorded audio through the server's transcription model
+     * (`POST /api/experimental/generate/transcription`), as the desktop composer's dictation does.
+     * `audio` is the recording's bytes and `mime` its type (`audio/wav`, `audio/webm`, …); the
+     * server holds the provider credential, so none travels with the phone.
+     */
+    val transcribe: suspend (server: OpenCodeServer, model: OpenCodeModelRef, audio: ByteArray, mime: String) -> String,
 ) {
     companion object Key : DependencyKey<OpenCodeClient> {
         /** The cache key [cachedMarkdownImage] takes for a Markdown image on `server`. */
@@ -412,6 +424,7 @@ data class OpenCodeClient(
             viewSession = ::requestViewSession,
             contextUsage = ::requestContextUsage,
             renameSession = ::requestRenameSession,
+            updateSessionMetadata = ::requestUpdateSessionMetadata,
             moveSession = ::requestMoveSession,
             archiveSession = ::requestArchiveSession,
             unarchiveSession = ::requestUnarchiveSession,
@@ -464,6 +477,7 @@ data class OpenCodeClient(
             offersPush = ::requestOffersPush,
             mutedPushSessions = ::requestMutedPushSessions,
             setPushSessionMuted = ::requestSetPushSessionMuted,
+            transcribe = ::requestTranscribe,
         )
 
         /**
@@ -520,6 +534,7 @@ data class OpenCodeClient(
                     viewSession = { _, _, _ -> unimplemented("viewSession") },
                     contextUsage = { _, _ -> OpenCodeContextReading.Inconclusive },
                     renameSession = { _, _, _ -> unimplemented("renameSession") },
+                    updateSessionMetadata = { _, _, _ -> unimplemented("updateSessionMetadata") },
                     moveSession = { _, _, _ -> throw OpenCodeClientError("Unstubbed") },
                     archiveSession = { _, _ -> unimplemented("archiveSession") },
                     unarchiveSession = { _, _ -> unimplemented("unarchiveSession") },
@@ -572,6 +587,7 @@ data class OpenCodeClient(
                     offersPush = { unimplemented("offersPush") },
                     mutedPushSessions = { _, _ -> unimplemented("mutedPushSessions") },
                     setPushSessionMuted = { _, _, _, _ -> unimplemented("setPushSessionMuted") },
+                    transcribe = { _, _, _, _ -> unimplemented("transcribe") },
                 )
             }
 

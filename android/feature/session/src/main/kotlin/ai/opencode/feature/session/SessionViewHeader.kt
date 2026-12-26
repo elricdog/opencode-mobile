@@ -562,6 +562,7 @@ private fun SessionMenu(
             send(Action.SessionMediaTapped)
         }
         MenuItem(stringResource(R.string.session_info), SFSymbol.InfoCircle) { send(Action.SessionInfoTapped) }
+        MenuItem(stringResource(R.string.session_notepad), SFSymbol.DocText) { send(Action.NotepadTapped) }
         if (developerMode) {
             MenuItem("Report a Problem", SFSymbol.ExclamationmarkBubble, Modifier.testTag("session-menu-report-problem")) {
                 send(Action.ReportProblemTapped)

@@ -91,6 +91,28 @@
     <string name="session_sheet_cost">Cost</string>
     <string name="session_sheet_media">Media</string>
     <string name="session_sheet_media_value">Files and Links</string>
+    <string name="session_sheet_created">Created</string>
+    <string name="session_sheet_updated">Updated</string>
+    <string name="session_sheet_tokens">Tokens</string>
+    <string name="session_sheet_tokens_breakdown">%1$s in · %2$s out · %3$s reasoning · %4$s cache read · %5$s cache write</string>
+    <string name="session_sheet_outcome">Outcome</string>
+    <string name="session_sheet_outcome_succeeded">Succeeded</string>
+    <string name="session_sheet_outcome_failed">Failed</string>
+    <string name="session_sheet_outcome_interrupted">Interrupted</string>
+    <string name="session_sheet_agent">Agent</string>
+    <string name="session_sheet_parent">Parent</string>
+    <string name="session_sheet_archived">Archived</string>
+    <string name="session_notepad">Notepad</string>
+    <string name="session_notepad_uncategorized">Uncategorized</string>
+    <string name="session_notepad_new_tab">New tab</string>
+    <string name="session_notepad_tab_name">Tab name</string>
+    <string name="session_notepad_new_note">New note</string>
+    <string name="session_notepad_note_title">Title</string>
+    <string name="session_notepad_note_body">Write your note…</string>
+    <string name="session_notepad_no_notes">No notes here yet</string>
+    <string name="session_notepad_saving">Saving…</string>
+    <string name="session_notepad_saved">Saved</string>
+    <string name="session_notepad_save_failed">Couldn’t save</string>
     <string name="session_delete_session">Delete Session</string>
     <string name="session_rename_placeholder">Title</string>
     <string name="session_auto_rename">Auto Rename</string>
@@ -338,4 +360,8 @@
     <string name="session_media_loading_earlier">Loading…</string>
     <string name="session_media_earlier_failed">Couldn’t load earlier messages. Check your connection and try again.</string>
     <string name="session_media_earlier_nothing_new">Nothing new here in the messages just loaded. Earlier ones may have more.</string>
+    <!-- Prompt rail -->
+    <string name="session_promptRail_label">Session prompts</string>
+    <string name="session_promptRail_images">Images</string>
+    <string name="session_promptRail_files">Files</string>
 </resources>

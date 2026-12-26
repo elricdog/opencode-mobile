@@ -23,6 +23,7 @@ import ai.opencode.feature.transcript.markdown.MarkdownQuote
 import ai.opencode.feature.voice.VoiceFeature
 import ai.opencode.server.OpenCodeClientError
 import ai.opencode.server.model.OpenCodeProject
+import kotlinx.coroutines.CancellationException
 import kotlin.time.Duration.Companion.seconds
 
 // The call, Raise to Talk, bindings, and the Project sheet's folders.
@@ -97,6 +98,38 @@ internal fun SessionFeature.reduceCallAndBindings(state: State, action: Action):
             Reduced(state, Effect.run { pasteboard.setString(text) })
         }
     }
+
+    is Action.ListenTapped -> {
+        if (action.text.isBlank()) {
+            Reduced(state)
+        } else {
+            haptics.play(Haptic.tap)
+            val serverIA = serverIA
+            val text = action.text
+            if (state.readingAloud == text) {
+                Reduced(
+                    state.copy(readingAloud = null),
+                    Effect.merge(Effect.cancel(SessionFeature.CancelID.ReadAloud), Effect.run { serverIA.stopReading() }),
+                )
+            } else {
+                Reduced(
+                    state.copy(readingAloud = text),
+                    Effect.run<Action> { send ->
+                        try {
+                            serverIA.readAloud(text)
+                            send(Action.ReadAloudFinished)
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (_: Exception) {
+                            send(Action.ReadAloudFinished)
+                        }
+                    }.cancellable(SessionFeature.CancelID.ReadAloud, cancelInFlight = true),
+                )
+            }
+        }
+    }
+
+    is Action.ReadAloudFinished -> Reduced(if (state.readingAloud == null) state else state.copy(readingAloud = null))
 
     is Action.QuoteTextTapped -> {
         // A request's answer is plain text, so it takes the quote as Markdown.

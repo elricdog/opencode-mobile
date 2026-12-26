@@ -346,4 +346,30 @@
     <string name="session_media_loading_earlier">Cargando…</string>
     <string name="session_media_earlier_failed">No se pudieron cargar los mensajes anteriores. Comprueba tu conexión y vuelve a intentarlo.</string>
     <string name="session_media_earlier_nothing_new">No hay nada nuevo en los mensajes recién cargados. Puede que los anteriores tengan más.</string>
+    <!-- Prompt rail -->
+    <string name="session_promptRail_label">Prompts de la sesión</string>
+    <string name="session_promptRail_images">Imágenes</string>
+    <string name="session_promptRail_files">Archivos</string>
+    <string name="session_sheet_created">Creado</string>
+    <string name="session_sheet_updated">Actualizado</string>
+    <string name="session_sheet_tokens">Tokens</string>
+    <string name="session_sheet_tokens_breakdown">%1$s de entrada · %2$s de salida · %3$s de razonamiento · %4$s de lectura de caché · %5$s de escritura de caché</string>
+    <string name="session_sheet_outcome">Resultado</string>
+    <string name="session_sheet_outcome_succeeded">Correcto</string>
+    <string name="session_sheet_outcome_failed">Fallido</string>
+    <string name="session_sheet_outcome_interrupted">Interrumpido</string>
+    <string name="session_sheet_agent">Agente</string>
+    <string name="session_sheet_parent">Padre</string>
+    <string name="session_sheet_archived">Archivada</string>
+    <string name="session_notepad_uncategorized">Sin categoría</string>
+    <string name="session_notepad_new_tab">Pestaña nueva</string>
+    <string name="session_notepad_tab_name">Nombre de la pestaña</string>
+    <string name="session_notepad_new_note">Nota nueva</string>
+    <string name="session_notepad_note_title">Título</string>
+    <string name="session_notepad_note_body">Escribe tu nota…</string>
+    <string name="session_notepad_no_notes">Todavía no hay notas aquí</string>
+    <string name="session_notepad_saving">Guardando…</string>
+    <string name="session_notepad_saved">Guardado</string>
+    <string name="session_notepad_save_failed">No se pudo guardar</string>
+    <string name="session_notepad">Notepad</string>
 </resources>

@@ -376,8 +376,8 @@ fun DictationScopeBar(
                     DeliveryMenu(
                         onSend = { delivery -> guarded { onSend(delivery) } },
                         enabled = p.isLocked && !p.isSending,
-                        clickLabel = if (isRunning) stringResource(R.string.session_delivery_steer_label) else null,
-                        longClickLabel = if (isRunning) stringResource(R.string.session_delivery_queue_label) else null,
+                        clickLabel = if (isRunning) stringResource(R.string.session_delivery_queue_label) else null,
+                        longClickLabel = if (isRunning) stringResource(R.string.session_delivery_steer_label) else null,
                     ) { menuModifier ->
                         button(menuModifier, false)
                     }
@@ -469,7 +469,7 @@ private fun RoundBarButton(
 }
 
 /**
- * Send during a run, in the composer and the dictation bar: a tap steers; touch and hold offers
+ * Send during a run, in the composer and the dictation bar: a tap queues; touch and hold offers
  * Steer and Queue. The choice is one-shot.
  *
  * @param content the control, given the modifier that takes its taps.
@@ -491,12 +491,12 @@ fun DeliveryMenu(
             Modifier
                 .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
-                    detectTapGestures(onLongPress = { expanded = true }, onTap = { sendNow(OpenCodeDelivery.Steer) })
+                    detectTapGestures(onLongPress = { expanded = true }, onTap = { sendNow(OpenCodeDelivery.Queue) })
                 }
                 .semantics {
                     role = Role.Button
                     if (enabled) {
-                        onClick(label = clickLabel) { sendNow(OpenCodeDelivery.Steer); true }
+                        onClick(label = clickLabel) { sendNow(OpenCodeDelivery.Queue); true }
                         onLongClick(label = longClickLabel) { expanded = true; true }
                     }
                 },

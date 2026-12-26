@@ -545,6 +545,21 @@ fun State.ensureSessionSheet(): Pair<State, Boolean> {
     return copy(sessionSheet = sheet.copy(pendingModel = pendingModel)) to true
 }
 
+/** Returns the state with a Notepad for the current session, loaded from its metadata, and whether there is one. */
+fun State.ensureNotepad(): Pair<State, Boolean> {
+    val session = session ?: return this to false
+    var pad = notepad
+    if (pad?.sessionID != session.id) {
+        pad = NotepadFeature.State(
+            server = server,
+            sessionID = session.id,
+            metadata = session.metadata,
+            data = NotepadData.fromMetadata(session.metadata),
+        )
+    }
+    return copy(notepad = pad) to true
+}
+
 /** Records a session in this family as read up to its idle watermark. */
 fun State.markViewed(session: OpenCodeSession): State {
     val idle = session.idleMilliseconds ?: return this

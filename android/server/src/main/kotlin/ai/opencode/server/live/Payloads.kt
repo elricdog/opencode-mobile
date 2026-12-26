@@ -219,6 +219,9 @@ internal data class SessionPayload(
     val revert: RevertPayload? = null,
     /** The session's queued prompts are parked at their head (SMIOpenCode fork: pause-all). */
     val queuePaused: Boolean? = null,
+    val tokens: TokensPayload? = null,
+    val outcome: String? = null,
+    val metadata: Map<String, OpenCodeJSONValue>? = null,
 )
 
 @Serializable
@@ -288,6 +291,8 @@ internal data class TimePayload(
     val viewed: Long? = null,
     /** Set (epoch milliseconds) while the session is archived. */
     val archived: Double? = null,
+    /** When the session was created (epoch milliseconds). */
+    val created: Double? = null,
 )
 
 @Serializable

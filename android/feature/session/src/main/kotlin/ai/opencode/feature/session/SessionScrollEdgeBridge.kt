@@ -1,6 +1,7 @@
 package ai.opencode.feature.session
 
 import ai.opencode.feature.transcript.list.TranscriptBorrowedDrag
+import ai.opencode.feature.transcript.list.TranscriptPromptReveal
 import android.os.Process
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -41,6 +42,16 @@ class SessionScrollEdgeBridge {
 
     /** Bumped to scroll the list to its latest row. */
     var jumpRequest by mutableIntStateOf(0)
+
+    private var promptRevealCount = 0
+
+    /** Set to bring one sent prompt's row into view; carries a request ID so repeats re-run. */
+    var promptReveal by mutableStateOf<TranscriptPromptReveal?>(null)
+        private set
+
+    fun revealPrompt(messageID: String) {
+        promptReveal = TranscriptPromptReveal(messageID, ++promptRevealCount)
+    }
 
     /** iOS `onBorrowedDrag`: drags on the controls over the list (Jump to latest, queued, capsule) scroll it. */
     val borrowedDrag = TranscriptBorrowedDrag()

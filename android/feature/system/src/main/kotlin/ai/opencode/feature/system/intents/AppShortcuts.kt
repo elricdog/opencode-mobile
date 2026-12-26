@@ -26,7 +26,7 @@ object AskOpenCodeIntent {
     val MESSAGE_TITLE: String get() = localized(R.string.system_ask_message_title)
     val REQUEST_VALUE_DIALOG: String get() = localized(R.string.system_ask_message_placeholder)
     val SESSION_TITLE: String get() = localized(R.string.system_ask_session_title)
-    val defaultDelivery = DeliveryOption.Steer
+    val defaultDelivery = DeliveryOption.Queue
 }
 
 /**

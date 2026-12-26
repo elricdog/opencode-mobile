@@ -512,9 +512,9 @@ internal fun SessionComposerEnv.TrailingButton(control: ComposerTrailingControl)
             steers -> DeliveryMenu(
                 onSend = { sendMessage(if (it == ai.opencode.server.model.OpenCodeDelivery.Queue) Action.QueueTapped else Action.SendTapped) },
                 enabled = !disabled,
-                // iOS `accessibilityHint` “Steers at the next step. Touch and hold to queue after this response.”
-                clickLabel = stringResource(R.string.session_delivery_steer_label),
-                longClickLabel = stringResource(R.string.session_delivery_queue_label),
+                // Tap queues after this response; touch and hold offers Steer and Queue.
+                clickLabel = stringResource(R.string.session_delivery_queue_label),
+                longClickLabel = stringResource(R.string.session_delivery_steer_label),
             ) { menuModifier ->
                 Box(menuModifier.openCodeTapTarget(accessibility = false).then(semantics), contentAlignment = Alignment.Center) { label() }
             }

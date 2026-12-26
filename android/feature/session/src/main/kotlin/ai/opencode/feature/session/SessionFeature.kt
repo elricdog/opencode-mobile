@@ -48,6 +48,7 @@ import ai.opencode.feature.composer.SharedLocation
 import ai.opencode.feature.composer.LocationClientError
 import ai.opencode.feature.media.UniversalLinkClient
 import ai.opencode.feature.voice.LiveSocketWarmerClient
+import ai.opencode.feature.voice.ServerIAVoiceClient
 import ai.opencode.feature.voice.VoiceFeature
 import ai.opencode.feature.voice.VoiceServerChoice
 import ai.opencode.feature.voice.ServerVoiceProvider
@@ -297,6 +298,8 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         val isUndoingLastMessage: Boolean = false,
         /** A voice call that starts on this session and can retarget across sessions (`@Presents`). */
         val voice: VoiceFeature.State? = null,
+        /** The reply being read aloud through ServerIA, for the glyph's tap to stop it; null when idle. */
+        val readingAloud: String? = null,
         /** A subagent pushed over its parent: its calls start on the root's session. */
         val callsFromRoot: Boolean = false,
         /** A pushed subagent covers this screen. */
@@ -333,6 +336,8 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
          * survives dismissal.
          */
         val sessionSheet: SessionSheetFeature.State? = null,
+        /** The notepad's state while its sheet is open; null otherwise. */
+        val notepad: NotepadFeature.State? = null,
         /** Session Media's page over the session, on its filter; null while it's closed. */
         val sessionMediaFilter: SessionMedia.Filter? = null,
         /** Media as tiles or a list; kept while the screen lives, across the viewer, tabs and reopening. */
@@ -446,7 +451,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data class BrowserPeek(val text: String?)
 
         enum class ActivePicker(val rawValue: String) {
-            model("model"), project("project"), requests("requests"), session("session");
+            model("model"), project("project"), requests("requests"), session("session"), notepad("notepad");
 
             val id: String get() = rawValue
         }
@@ -604,6 +609,10 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         /** Raise to Talk: the phone is at the ear, or left it. */
         data class AtEarChanged(val atEar: Boolean) : Action
         data class CopyTextTapped(val text: String) : Action
+        /** Read a reply aloud through ServerIA; the session owns the playback. */
+        data class ListenTapped(val text: String) : Action
+        /** The read-aloud finished or failed, so the glyph is idle again. */
+        data object ReadAloudFinished : Action
         /** Selected text in an assistant reply quoted into the composer draft. */
         data class QuoteTextTapped(val text: String) : Action
         data object VoiceExitFinished : Action
@@ -839,6 +848,9 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         /** A header-menu item: the Session sheet's action without opening it. */
         data class SessionMenu(val action: SessionSheetFeature.Action) : Action
         data class SessionSheet(val action: SessionSheetFeature.Action) : Action
+        /** The header menu's Notepad: opens the notepad sheet over the session. */
+        data object NotepadTapped : Action
+        data class Notepad(val action: NotepadFeature.Action) : Action
         data class FolderBrowser(val action: PresentationAction<FolderBrowserFeature.Action>) : Action
         data class Autocomplete(val action: ComposerAutocompleteAction) : Action
         data class Delegate(val delegate: SessionFeature.Delegate) : Action
@@ -1041,6 +1053,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data object AutocompleteCommandWait : CancelID
         data object Agents : CancelID
         data object WindowReset : CancelID
+        data object ReadAloud : CancelID
     }
 
     companion object {
@@ -1108,6 +1121,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
     internal val experimentalFeatures by Dependency(ExperimentalFeatures)
     internal val sessionTimers by Dependency(SessionTimers)
     internal val liveSocketWarmer by Dependency(LiveSocketWarmerClient)
+    internal val serverIA by Dependency(ServerIAVoiceClient)
 
     // endregion
 

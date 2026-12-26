@@ -115,6 +115,14 @@ internal fun SessionFeature.composedBody(): Reducer<State, Action> {
             child = SessionSheetFeature(),
         )
         reducer = ifLet(
+            parent = reducer,
+            state = { it.notepad },
+            setState = { s, c -> s.copy(notepad = c) },
+            action = { (it as? Action.Notepad)?.action },
+            embed = Action::Notepad,
+            child = NotepadFeature(),
+        )
+        reducer = ifLet(
             id = FolderBrowserSlot,
             parent = reducer,
             state = { it.folderBrowser },
@@ -170,6 +178,7 @@ internal fun SessionFeature.composedBody(): Reducer<State, Action> {
                 when {
                     action is Action.ShellOutput && state.shellOutput == null -> Reduced(state)
                     action is Action.SessionSheet && state.sessionSheet == null -> Reduced(state)
+                    action is Action.Notepad && state.notepad == null -> Reduced(state)
                     action is Action.FolderBrowser && state.folderBrowser == null -> Reduced(state)
                     action is Action.Voice && state.voice == null -> Reduced(state)
                     else -> core.reduce(state, action)

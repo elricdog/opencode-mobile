@@ -248,12 +248,32 @@ data class OpenCodeSession(
     val archivedMilliseconds: Long? = null,
     /** The session's queued prompts are parked at their head (SMIOpenCode fork: pause-all). */
     val queuePaused: Boolean = false,
+    /** When the session was created (`time.created`); null on servers that predate the field. */
+    val createdMilliseconds: Long? = null,
+    /** Token spend for the whole session (`Session.Info.tokens`); null when the server omits it. */
+    val tokens: OpenCodeSessionTokens? = null,
+    /** How the last completed run ended (`Session.Info.outcome`): succeeded, failed or interrupted. */
+    val outcome: String? = null,
+    /** The session's metadata (`Session.Info.metadata`); the notepad rides under its `notepad` key. */
+    val metadata: Map<String, OpenCodeJSONValue>? = null,
 ) {
     /** What every surface calls this session: the server's title, else its first prompt ([SessionTitle.display]). */
     val title: String get() = SessionTitle.display(serverTitle, firstPrompt)
 
     /** Archived sessions stay out of Recents, search, Catch Up and the system's lists, as on desktop. */
     val isArchived: Boolean get() = archivedMilliseconds != null
+}
+
+/** A session's token spend (`Session.Info.tokens`), as the Information window breaks it down. */
+@Serializable
+data class OpenCodeSessionTokens(
+    val input: Int,
+    val output: Int,
+    val reasoning: Int,
+    val cacheRead: Int,
+    val cacheWrite: Int,
+) {
+    val total: Int get() = input + output + reasoning + cacheRead + cacheWrite
 }
 
 /** The context window the session's latest reply filled, as the TUI measures it. */

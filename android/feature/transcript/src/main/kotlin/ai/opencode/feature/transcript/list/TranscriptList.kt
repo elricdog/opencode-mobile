@@ -26,6 +26,7 @@ import ai.opencode.feature.transcript.NewMessagesPlacement
 import ai.opencode.feature.transcript.TranscriptAction
 import ai.opencode.feature.transcript.TranscriptConfiguration
 import ai.opencode.feature.transcript.TranscriptDisclosureState
+import ai.opencode.feature.transcript.TranscriptEntry
 import ai.opencode.feature.transcript.TranscriptLayoutTuning
 import ai.opencode.feature.transcript.TranscriptRowContext
 import ai.opencode.feature.transcript.TranscriptTunables
@@ -231,6 +232,9 @@ class TranscriptSlots(
     val workingLine: (@Composable () -> Unit)? = null,
 )
 
+/** A request to bring one sent prompt's row into view; [requestID] tells apart repeats of the same prompt. */
+data class TranscriptPromptReveal(val messageID: String, val requestID: Int)
+
 /** The transcript list: a reversed `LazyColumn` with the newest row at index 0. [onHidesChanged] reports it staying invisible while a row restored after process death loads. */
 @Composable
 fun TranscriptList(
@@ -239,6 +243,7 @@ fun TranscriptList(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     jumpRequest: Int = 0,
+    promptReveal: TranscriptPromptReveal? = null,
     onShowsJumpButtonChanged: (Boolean) -> Unit = {},
     slots: TranscriptSlots = TranscriptSlots(),
     layoutTuning: TranscriptLayoutTuning = LocalTranscriptLayoutTuning.current,
@@ -248,7 +253,7 @@ fun TranscriptList(
 ) {
     // A new session is a new list (iOS resets the controller; the draft becoming its session keeps it).
     key(configuration.sessionID ?: "draft", configuration.historyGeneration) {
-        TranscriptListContent(configuration, send, modifier, contentPadding, jumpRequest, onShowsJumpButtonChanged, slots, layoutTuning, onScrolledUnderHeader, borrowedDrag, onHidesChanged)
+        TranscriptListContent(configuration, send, modifier, contentPadding, jumpRequest, promptReveal, onShowsJumpButtonChanged, slots, layoutTuning, onScrolledUnderHeader, borrowedDrag, onHidesChanged)
     }
 }
 
@@ -259,6 +264,7 @@ private fun TranscriptListContent(
     modifier: Modifier,
     contentPadding: PaddingValues,
     jumpRequest: Int,
+    promptReveal: TranscriptPromptReveal?,
     onShowsJumpButtonChanged: (Boolean) -> Unit,
     slots: TranscriptSlots,
     layoutTuning: TranscriptLayoutTuning,
@@ -355,6 +361,21 @@ private fun TranscriptListContent(
             lastJump = jumpRequest
             scroller.scrollToEnd()
         }
+    }
+
+    var lastPromptReveal by remember { mutableIntStateOf(promptReveal?.requestID ?: 0) }
+    LaunchedEffect(promptReveal) {
+        val request = promptReveal ?: return@LaunchedEffect
+        if (request.requestID == lastPromptReveal) return@LaunchedEffect
+        lastPromptReveal = request.requestID
+        val entry = configuration.entries.firstOrNull { it.userMessageID == request.messageID }
+            ?: (configuration.entries as Iterable<TranscriptEntry>).firstOrNull {
+                it is TranscriptEntry.Single && TranscriptEntry.promptID(it.item) == request.messageID
+            }
+            ?: return@LaunchedEffect
+        val items = currentItems(builder)
+        val index = items.indexOfFirst { it.key == builder.messageItemKey(entry.id) }
+        if (index >= 0) scroller.showRowTop(index)
     }
 
     // A reader whose row, saved across process death, isn't listed yet (its page is still

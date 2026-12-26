@@ -34,6 +34,7 @@ import ai.opencode.server.model.OpenCodeModel
 import ai.opencode.server.model.OpenCodeModelRef
 import ai.opencode.server.model.OpenCodeProject
 import ai.opencode.server.model.OpenCodeSession
+import ai.opencode.server.model.OpenCodeSessionTokens
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -125,6 +126,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.text.NumberFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Currency
 import java.util.Locale
 
@@ -170,6 +176,14 @@ object SessionSheetFormat {
 
     fun cost(value: Double, locale: Locale = appFormattingLocale()): String =
         NumberFormat.getCurrencyInstance(locale).apply { currency = Currency.getInstance("USD") }.format(value)
+
+    fun number(value: Int, locale: Locale = appFormattingLocale()): String =
+        NumberFormat.getIntegerInstance(locale).format(value)
+
+    fun dateTime(instant: Instant, locale: Locale = appFormattingLocale()): String =
+        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM)
+            .withLocale(locale)
+            .format(ZonedDateTime.ofInstant(instant, ZoneId.systemDefault()))
 }
 
 /** The sheet's status orb: the session's own activity. */
@@ -274,6 +288,7 @@ private fun SessionSheetContent(
         Hero(state, details, context, statusOrb, onRename = { sheet.send(SessionSheetFeature.Action.RenameTapped(details.session?.let { if (it.isUntitled) "" else it.title }.orEmpty())) })
         Tiles(state, isListRow, context, details.session?.title, sheet::send)
         DetailsCard(details, onModelTapped, providerIcon)
+        InformationCard(details)
         MediaCard(onMediaTapped)
         if (isListRow) {
             DeleteRow(enabled = state.operation == null) { sheet.send(SessionSheetFeature.Action.DeleteTapped) }
@@ -712,6 +727,94 @@ private fun DetailsCard(details: SessionSheetDetails, onModelTapped: () -> Unit,
         ContextRow(details)
         HorizontalDivider(Modifier.padding(start = 16.dp))
         CostRow(details)
+    }
+}
+
+/** Everything else the client knows about the session: created/updated, tokens, outcome, agent, parent, archived. */
+@Composable
+private fun InformationCard(details: SessionSheetDetails) {
+    val session = details.session ?: return
+    val created = session.createdMilliseconds
+    val tokens = session.tokens
+    val outcome = session.outcome
+    val agent = session.agent
+    val parent = session.parentID
+    val archived = session.archivedMilliseconds
+    val valueColor = OpenCodeTheme.colors.text
+    Column(Modifier.fillMaxWidth().background(cardFill(), cardShape).openCodeHairline(cardShape)) {
+        if (created != null) {
+            DetailRow(stringResource(R.string.session_sheet_created)) {
+                Text(SessionSheetFormat.dateTime(Instant.ofEpochMilli(created)), style = OpenCodeTextStyles.callout, color = valueColor)
+            }
+            HorizontalDivider(Modifier.padding(start = 16.dp))
+        }
+        DetailRow(stringResource(R.string.session_sheet_updated)) {
+            Text(SessionSheetFormat.dateTime(session.updatedAt), style = OpenCodeTextStyles.callout, color = valueColor)
+        }
+        HorizontalDivider(Modifier.padding(start = 16.dp))
+        val breakdown = if (tokens != null) {
+            stringResource(
+                R.string.session_sheet_tokens_breakdown,
+                SessionSheetFormat.number(tokens.input),
+                SessionSheetFormat.number(tokens.output),
+                SessionSheetFormat.number(tokens.reasoning),
+                SessionSheetFormat.number(tokens.cacheRead),
+                SessionSheetFormat.number(tokens.cacheWrite),
+            )
+        } else {
+            null
+        }
+        val tokensLabel = stringResource(R.string.session_sheet_tokens)
+        DetailRow(
+            tokensLabel,
+            if (breakdown != null) {
+                Modifier.clearAndSetSemantics {
+                    contentDescription = tokensLabel
+                    stateDescription = breakdown
+                }
+            } else {
+                Modifier
+            },
+        ) {
+            Text(
+                tokens?.let { SessionSheetFormat.number(it.total) } ?: "—",
+                style = OpenCodeTextStyles.callout,
+                color = if (tokens != null) valueColor else OpenCodeTheme.colors.secondaryText,
+            )
+        }
+        if (outcome != null) {
+            HorizontalDivider(Modifier.padding(start = 16.dp))
+            DetailRow(stringResource(R.string.session_sheet_outcome)) {
+                Text(
+                    when (outcome) {
+                        "succeeded" -> stringResource(R.string.session_sheet_outcome_succeeded)
+                        "failed" -> stringResource(R.string.session_sheet_outcome_failed)
+                        "interrupted" -> stringResource(R.string.session_sheet_outcome_interrupted)
+                        else -> outcome
+                    },
+                    style = OpenCodeTextStyles.callout,
+                    color = valueColor,
+                )
+            }
+        }
+        if (agent != null) {
+            HorizontalDivider(Modifier.padding(start = 16.dp))
+            DetailRow(stringResource(R.string.session_sheet_agent)) {
+                Text(agent, style = OpenCodeTextStyles.callout, color = valueColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (parent != null) {
+            HorizontalDivider(Modifier.padding(start = 16.dp))
+            DetailRow(stringResource(R.string.session_sheet_parent)) {
+                Text(parent, style = OpenCodeTextStyles.callout, color = valueColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (archived != null) {
+            HorizontalDivider(Modifier.padding(start = 16.dp))
+            DetailRow(stringResource(R.string.session_sheet_archived)) {
+                Text(SessionSheetFormat.dateTime(Instant.ofEpochMilli(archived)), style = OpenCodeTextStyles.callout, color = valueColor)
+            }
+        }
     }
 }
 

@@ -181,6 +181,16 @@ internal fun SessionFeature.reduceModelsAndFamily(state: State, action: Action):
         }
     }
 
+    Action.NotepadTapped -> {
+        val (next, hasPad) = state.ensureNotepad()
+        if (!hasPad) {
+            Reduced(next)
+        } else {
+            haptics.play(Haptic.tap)
+            Reduced(next.copy(activePicker = State.ActivePicker.notepad))
+        }
+    }
+
     Action.ReportProblemTapped -> Reduced(state, Effect.send(Action.Delegate(SessionFeature.Delegate.ReportProblem)))
 
     Action.SessionMediaTapped -> {
