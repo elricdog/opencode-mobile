@@ -253,6 +253,8 @@ private fun SettingsRootPage(store: SettingsStore) {
     val hideModels by remember { shared(ExperimentalFeature.hideModels.key).flow }.collectAsState()
     val automationsEnabled by remember { shared(AutomationsExperimentalKey).flow }.collectAsState()
     val notificationPermission by store.observe { it.notifications.permission }
+    // SMIOpenCode fork: a newer Android release, offered under the version footer.
+    val appUpdate by store.observe { it.appUpdate }
     val returnFocus = rememberSettingsReturnFocus(store, page = null)
     val push = { page: SettingsPage ->
         returnFocus.opened(page)
@@ -322,6 +324,19 @@ private fun SettingsRootPage(store: SettingsStore) {
                 SettingsDivider(inset = true)
                 SettingsRow(stringResource(R.string.settings_developer_title), "hammer.fill", SettingsTint.Teal, modifier = returnFocus.on(SettingsPage.Developer), badge = if (developerMode) stringResource(R.string.settings_value_on) else null) {
                     push(SettingsPage.Developer)
+                }
+            }
+            // SMIOpenCode fork: below the version text, only while a newer release is published.
+            appUpdate?.let { update ->
+                settingsSection(key = "app-update") {
+                    val label = when (val phase = update.phase) {
+                        AppUpdateState.Phase.Available -> stringResource(R.string.settings_update_available, update.update.version)
+                        is AppUpdateState.Phase.Downloading -> stringResource(R.string.settings_update_downloading, (phase.fraction * 100).toInt())
+                        is AppUpdateState.Phase.Failed -> phase.message
+                    }
+                    SettingsRow(label, "arrow.down.circle", SettingsTint.Blue, showsChevron = false) {
+                        store.send(SettingsFeature.Action.AppUpdateDownloadTapped)
+                    }
                 }
             }
         }

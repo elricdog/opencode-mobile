@@ -1,5 +1,8 @@
 package ai.opencode.feature.settings
 
+import ai.opencode.core.dependencies.dependency
+import ai.opencode.core.haptics.Haptic
+import ai.opencode.core.haptics.HapticsClient
 import ai.opencode.core.store.Effect
 import ai.opencode.core.store.Reduced
 import ai.opencode.core.store.Reducer
@@ -111,6 +114,8 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
         val automations: AutomationsFeature.State? = null,
         val modelVisibility: ModelVisibilityFeature.State? = null,
         val voice: VoiceSettingsFeature.State = VoiceSettingsFeature.State(),
+        /** A newer Android release published on GitHub (SMIOpenCode fork: in-app updater). */
+        val appUpdate: AppUpdateState? = null,
     ) {
         enum class Root { settings, whatsNew }
 
@@ -138,6 +143,15 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
     sealed interface Action {
         /** The view appeared (TCA `.task`). */
         data object Task : Action
+
+        /** The latest GitHub release arrived: [update] null when this build is current. */
+        data class AppUpdateCheckFinished(val update: AppUpdate?) : Action
+        /** Download the offered update, then hand it to Android's installer. */
+        data object AppUpdateDownloadTapped : Action
+        /** The download's share of the APK so far. */
+        data class AppUpdateProgress(val fraction: Float) : Action
+        /** The check or download stopped; [message] is what the row shows. */
+        data class AppUpdateFailed(val message: String) : Action
         /** Servers: leave this server to pick or pair another (Home forwards it to `AppFeature`). */
         data object ServersTapped : Action
 
@@ -271,9 +285,37 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
             if (initializeAutomations) next = next.copy(automations = AutomationsFeature.State.create(requireNotNull(server)))
             Reduced(
                 next,
-                if (initializeAutomations) Effect.send(Action.Automations(AutomationsFeature.Action.Task)) else Effect.none(),
+                Effect.merge(
+                    if (initializeAutomations) Effect.send(Action.Automations(AutomationsFeature.Action.Task)) else Effect.none(),
+                    checkForAppUpdate(),
+                ),
             )
         }
+
+        is Action.AppUpdateCheckFinished -> Reduced(
+            state.copy(appUpdate = action.update?.let { AppUpdateState(it, AppUpdateState.Phase.Available) }),
+        )
+
+        Action.AppUpdateDownloadTapped -> {
+            val offered = state.appUpdate ?: return Reduced(state)
+            if (offered.phase is AppUpdateState.Phase.Downloading) return Reduced(state)
+            Reduced(
+                state.copy(appUpdate = offered.copy(phase = AppUpdateState.Phase.Downloading(0f))),
+                Effect.merge(downloadAppUpdate(offered.update), Effect.run { _ -> dependency(HapticsClient).play(Haptic.tap) }),
+            )
+        }
+
+        is Action.AppUpdateProgress -> {
+            val offered = state.appUpdate ?: return Reduced(state)
+            if (offered.phase !is AppUpdateState.Phase.Downloading) return Reduced(state)
+            Reduced(state.copy(appUpdate = offered.copy(phase = AppUpdateState.Phase.Downloading(action.fraction))))
+        }
+
+        is Action.AppUpdateFailed -> {
+            val offered = state.appUpdate ?: return Reduced(state)
+            Reduced(state.copy(appUpdate = offered.copy(phase = AppUpdateState.Phase.Failed(action.message))))
+        }
+
         Action.ServersTapped -> Reduced(state)
         is Action.HomeChanged -> {
             val serverChanged = state.server?.persistenceID != action.server?.persistenceID

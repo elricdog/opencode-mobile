@@ -347,6 +347,10 @@
     <string name="settings_developer_title">Desarrollador</string>
     <string name="settings_app_version">Versión %1$s (%2$s)</string>
     <string name="settings_app_version_commit">Versión %1$s (%2$s) · %3$s</string>
+    <string name="settings_update_available">Actualizar a %1$s</string>
+    <string name="settings_update_downloading">Descargando la actualización… %1$d%%</string>
+    <string name="settings_update_failed">No se ha podido descargar la actualización (%1$s). Inténtalo de nuevo</string>
+    <string name="settings_update_permission_needed">Permite instalar aplicaciones en Ajustes de Android y vuelve a intentarlo</string>
 
     <!-- Connection card -->
     <string name="settings_connection_show_server_label">Mostrar el servidor</string>

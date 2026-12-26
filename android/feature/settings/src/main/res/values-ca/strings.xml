@@ -347,6 +347,10 @@
     <string name="settings_developer_title">Desenvolupador</string>
     <string name="settings_app_version">Versió %1$s (%2$s)</string>
     <string name="settings_app_version_commit">Versió %1$s (%2$s) · %3$s</string>
+    <string name="settings_update_available">Actualitza a %1$s</string>
+    <string name="settings_update_downloading">S\'està baixant l\'actualització… %1$d%%</string>
+    <string name="settings_update_failed">No s\'ha pogut baixar l\'actualització (%1$s). Torna-ho a provar</string>
+    <string name="settings_update_permission_needed">Permet instal·lar aplicacions a la configuració d\'Android i torna-ho a provar</string>
 
     <!-- Connection card -->
     <string name="settings_connection_show_server_label">Mostra el servidor</string>

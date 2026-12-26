@@ -7,4 +7,13 @@
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-permission android:name="android.permission.CAMERA" />
 
+    <!-- SMIOpenCode fork: the in-app updater stages downloaded APKs here for Android's installer. -->
+    <application>
+        <provider
+            android:name="ai.opencode.feature.settings.UpdateFileProvider"
+            android:authorities="${applicationId}.updatefiles"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+
 </manifest>
