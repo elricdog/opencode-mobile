@@ -13,7 +13,11 @@
             android:name="ai.opencode.feature.settings.UpdateFileProvider"
             android:authorities="${applicationId}.updatefiles"
             android:exported="false"
-            android:grantUriPermissions="true" />
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_file_paths" />
+        </provider>
     </application>
 
 </manifest>
