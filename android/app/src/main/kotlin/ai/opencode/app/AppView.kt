@@ -38,6 +38,7 @@ import ai.opencode.feature.drawer.HomeFeature
 import ai.opencode.feature.drawer.HomeView
 import ai.opencode.feature.drawer.notices.AccessibilityAnnouncer
 import ai.opencode.feature.media.MediaView
+import ai.opencode.feature.settings.StartupUpdatePrompt
 import ai.opencode.feature.settings.servers.PairingScannerView
 import ai.opencode.feature.system.clienttools.ClientToolsFeature
 import ai.opencode.feature.transcript.TranscriptMediaProviders
@@ -208,6 +209,8 @@ fun AppView(store: StoreOf<AppFeature.State, AppFeature.Action>) {
             // The onboarding draws its own scanner, pairing prompt and pairing errors.
             if (isScanning && !showsResonance) PairingScannerPresenter(store)
             AppAlerts(store, showsResonance)
+            // SMIOpenCode fork: at startup, offers a newer release before anything else.
+            if (!showsResonance) StartupUpdatePrompt()
         }
         }
     }

@@ -353,6 +353,10 @@
     <string name="settings_update_downloading">Descargando la actualización… %1$d%%</string>
     <string name="settings_update_failed">No se ha podido descargar la actualización (%1$s). Inténtalo de nuevo</string>
     <string name="settings_update_permission_needed">Permite instalar aplicaciones en Ajustes de Android y vuelve a intentarlo</string>
+    <string name="settings_startup_update_title">Actualización disponible</string>
+    <string name="settings_startup_update_message">La versión %1$s está disponible. ¿Quieres actualizar ahora?</string>
+    <string name="settings_startup_update_now">Actualizar</string>
+    <string name="settings_startup_update_later">Ahora no</string>
 
     <!-- Connection card -->
     <string name="settings_connection_show_server_label">Mostrar el servidor</string>
