@@ -149,6 +149,8 @@
     <string name="settings_sessions_return_key_sends">Return Key Sends</string>
     <string name="settings_sessions_dictation">Dictation</string>
     <string name="settings_sessions_send_voice_as_audio">Send Voice as Audio</string>
+    <string name="settings_sessions_queue_by_default">Queue by Default</string>
+    <string name="settings_sessions_queue_by_default_footer">While the agent is working, tap Send to queue the message; touch and hold to choose Steer or Queue. Turn off to steer on tap.</string>
     <string name="settings_sessions_audio_footer">Compatible models hear your recording. Stop before sending to edit the text instead.</string>
     <string name="settings_sessions_transcript_header">Transcript</string>
     <string name="settings_sessions_verbosity">Verbosity</string>

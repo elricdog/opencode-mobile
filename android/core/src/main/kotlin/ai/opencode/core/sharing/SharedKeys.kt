@@ -37,6 +37,8 @@ object SharedKeys {
      */
     val returnKeySends = SharedKey.appStorage("return-key-sends", false)
     val sendVoiceAsAudio = SharedKey.appStorage("send-voice-as-audio", false)
+    /** Settings › Sessions › Queue by Default: mid-run, a tap on Send queues instead of steering. Off by default. */
+    val queueByDefault = SharedKey.appStorage("queue-by-default", false)
 
     /** Settings › Sessions › Show Thinking: the transcript shows the model's thoughts. Off by default. */
     val showThinking = SharedKey.appStorage("show-thinking", false)

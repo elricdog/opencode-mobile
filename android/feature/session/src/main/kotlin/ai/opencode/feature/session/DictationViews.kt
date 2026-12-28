@@ -20,7 +20,10 @@ import ai.opencode.feature.voice.DotScopeView
 import ai.opencode.feature.composer.DictationFeature
 import ai.opencode.feature.composer.DictationLatency
 import ai.opencode.feature.composer.DictationLevels
+import ai.opencode.core.sharing.SharedKeys
+import ai.opencode.core.sharing.shared
 import ai.opencode.server.model.OpenCodeDelivery
+import androidx.compose.runtime.collectAsState
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
@@ -281,6 +284,7 @@ fun DictationScopeBar(
     val density = LocalDensity.current
     var width by remember { mutableFloatStateOf(0f) }
     var lockedAt by remember { mutableLongStateOf(-1L) }
+    val queueByDefault by remember { shared(SharedKeys.queueByDefault).flow }.collectAsState()
     // ↑ became the delivery menu during a run; it stays one until the bar leaves.
     var offersDelivery by remember { mutableStateOf(isRunning) }
     var wasLeaving by remember { mutableStateOf(isLeaving) }
@@ -376,8 +380,9 @@ fun DictationScopeBar(
                     DeliveryMenu(
                         onSend = { delivery -> guarded { onSend(delivery) } },
                         enabled = p.isLocked && !p.isSending,
-                        clickLabel = if (isRunning) stringResource(R.string.session_delivery_queue_label) else null,
-                        longClickLabel = if (isRunning) stringResource(R.string.session_delivery_steer_label) else null,
+                        queueByDefault = queueByDefault,
+                        clickLabel = if (isRunning) stringResource(if (queueByDefault) R.string.session_delivery_queue_label else R.string.session_delivery_steer_label) else null,
+                        longClickLabel = if (isRunning) stringResource(if (queueByDefault) R.string.session_delivery_steer_label else R.string.session_delivery_queue_label) else null,
                     ) { menuModifier ->
                         button(menuModifier, false)
                     }
@@ -468,9 +473,13 @@ private fun RoundBarButton(
     }
 }
 
+/** The delivery a tap sends with: [queueByDefault] queues, otherwise it steers (the upstream default). */
+internal fun tapDelivery(queueByDefault: Boolean): OpenCodeDelivery =
+    if (queueByDefault) OpenCodeDelivery.Queue else OpenCodeDelivery.Steer
+
 /**
- * Send during a run, in the composer and the dictation bar: a tap queues; touch and hold offers
- * Steer and Queue. The choice is one-shot.
+ * Send during a run, in the composer and the dictation bar: touch and hold offers Steer and Queue;
+ * a tap queues when [queueByDefault] is on and steers otherwise. The choice is one-shot.
  *
  * @param content the control, given the modifier that takes its taps.
  */
@@ -479,7 +488,8 @@ fun DeliveryMenu(
     onSend: (OpenCodeDelivery) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    /** TalkBack's tap (Steer) and hold (the menu) labels. */
+    queueByDefault: Boolean = false,
+    /** TalkBack's tap and hold (the menu) labels. */
     clickLabel: String? = null,
     longClickLabel: String? = null,
     content: @Composable (Modifier) -> Unit,
@@ -491,12 +501,12 @@ fun DeliveryMenu(
             Modifier
                 .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
-                    detectTapGestures(onLongPress = { expanded = true }, onTap = { sendNow(OpenCodeDelivery.Queue) })
+                    detectTapGestures(onLongPress = { expanded = true }, onTap = { sendNow(tapDelivery(queueByDefault)) })
                 }
                 .semantics {
                     role = Role.Button
                     if (enabled) {
-                        onClick(label = clickLabel) { sendNow(OpenCodeDelivery.Queue); true }
+                        onClick(label = clickLabel) { sendNow(tapDelivery(queueByDefault)); true }
                         onLongClick(label = longClickLabel) { expanded = true; true }
                     }
                 },
