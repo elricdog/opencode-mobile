@@ -39,6 +39,7 @@ import ai.opencode.feature.voice.VoiceSharedKeys
 import ai.opencode.feature.voice.VoiceEngine
 import ai.opencode.feature.settings.SettingsFeature
 import ai.opencode.feature.settings.SettingsPage
+import ai.opencode.feature.settings.StressTestFeature
 import ai.opencode.feature.settings.whatsnew.WhatsNewFeature
 import ai.opencode.server.OpenCodeClientError
 import ai.opencode.server.OpenCodeServer
@@ -179,6 +180,8 @@ class HomeFeature : Reducer<HomeFeature.State, HomeFeature.Action> {
          * is this with `root = whatsNew`.
          */
         val settings: SettingsFeature.State? = null,
+        /** Stress Test's controller outlives the presented Settings panel. */
+        val stressTest: StressTestFeature.State? = null,
         /**
          * The Voice page Settings opens at, when a call asked for it; the cog and What's New open
          * Settings' root.
@@ -647,6 +650,7 @@ class HomeFeature : Reducer<HomeFeature.State, HomeFeature.Action> {
         data class Settings(val action: HomeSettingsFeature.Action) : Action
         /** The presented Settings ([State.settings]); its delegates are handled in `HomeFeatureSettings.kt`. */
         data class SettingsScreen(val action: PresentationAction<SettingsFeature.Action>) : Action
+        data class StressTest(val action: StressTestFeature.Action) : Action
         data class SearchChanged(val text: String) : Action
         /** The view popped (or pushed) Settings. */
         data class SettingsShownChanged(val isShown: Boolean) : Action

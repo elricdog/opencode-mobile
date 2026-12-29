@@ -30,6 +30,7 @@ import ai.opencode.feature.session.dictationPhase
 import ai.opencode.feature.session.dictationPress
 import ai.opencode.feature.session.unstartedUploadIDs
 import ai.opencode.feature.settings.SettingsFeature
+import ai.opencode.feature.settings.StressTestFeature
 import ai.opencode.feature.system.liveactivity.DictationActivityAttributes
 import ai.opencode.feature.system.liveactivity.DictationLiveActivity
 import ai.opencode.feature.system.liveactivity.DictationLiveActivityClient
@@ -47,6 +48,7 @@ import java.util.UUID
 
 private object SessionDetailSlot
 private object SettingsSlot
+private object StressTestSlot
 private object SubagentStackSlot
 
 internal fun HomeFeature.builtBody(): Reducer<State, Action> {
@@ -123,6 +125,20 @@ private fun HomeFeature.fullBody(): Reducer<State, Action> =
                 Reduced(state, Effect.send(Action.SettingsScreen(PresentationAction.Presented(new))))
             }
         }
+        .onChange({ it.server }) { old, new, state ->
+            if (old == new || state.stressTest == null) {
+                Reduced(state)
+            } else {
+                Reduced(state, Effect.send(Action.StressTest(StressTestFeature.Action.ServerChanged(new))))
+            }
+        }
+        .onChange({ it.stressTestPageVisible }) { old, new, state ->
+            when {
+                new && !old -> Reduced(state, Effect.send(Action.StressTest(StressTestFeature.Action.Task)))
+                old && !new -> Reduced(state, Effect.send(Action.StressTest(StressTestFeature.Action.Disappeared)))
+                else -> Reduced(state)
+            }
+        }
         .onChange({ it.settingsNotificationsInput }) { old, new, state ->
             if (old == null || new == null) {
                 Reduced(state)
@@ -131,7 +147,8 @@ private fun HomeFeature.fullBody(): Reducer<State, Action> =
             }
         }
 
-private fun HomeFeature.homeReducers(): Reducer<State, Action> = combine(
+private fun HomeFeature.homeReducers(): Reducer<State, Action> = ifLet(
+    parent = combine(
     scope(
         state = { it.traces },
         setState = { s: State, c: TraceUploadsFeature.State -> s.copy(traces = c) },
@@ -189,6 +206,14 @@ private fun HomeFeature.homeReducers(): Reducer<State, Action> = combine(
         val openedID = s.catchUp?.queue?.firstOrNull()
         if (openedID == null || openedID == front) Reduced(s) else cancelBackgroundTranscriptReads(s, setOf(openedID))
     },
+    ),
+    state = { it.stressTest },
+    setState = { s, c -> s.copy(stressTest = c) },
+    action = { (it as? Action.StressTest)?.action },
+    embed = { Action.StressTest(it) },
+    child = StressTestFeature(),
+    childID = { it.server.persistenceID },
+    slot = StressTestSlot,
 )
 
 /**

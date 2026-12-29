@@ -92,7 +92,7 @@ private fun readingOtherServers(stale: List<OpenCodeServer>): Effect<Action> {
 private fun HomeFeature.coreRoute(state: State, action: Action): Reduced<State, Action> = when (action) {
     is Action.CatchUp -> reduceCatchUp(state, action.action)
     // The scoped `TraceUploadsFeature` reduces it (`HomeFeature+Composition`).
-    is Action.Traces -> Reduced(state)
+    is Action.Traces, is Action.StressTest -> Reduced(state)
     // The scoped `InboxSidebarFeature` owns Archive and Unarchive; Home stamps a confirmed archive
     // and restores an unarchived one, refetching the list.
     is Action.InboxSidebar -> when (val inbox = action.action) {

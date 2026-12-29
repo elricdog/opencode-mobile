@@ -118,7 +118,7 @@ internal suspend fun requestSendCommand(
 internal suspend fun requestModelCatalog(server: OpenCodeServer, directory: String?): OpenCodeModelCatalog {
     // Catalogs are directory-sensitive and large: share decoded results between features.
     val key = "${server.persistenceID}|${directory ?: ""}"
-    OpenCodeReadCache.shared.modelCatalog(key)?.let { return it }
+    OpenCodeReadCache.shared.modelCatalog(key, server)?.let { return it }
     // V2 ignores a bare `directory`; one catalog per opened session keeps the location set bounded.
     val query = locationQuery(directory)
     val catalog = coroutineScope {
@@ -139,7 +139,7 @@ internal suspend fun requestModelCatalog(server: OpenCodeServer, directory: Stri
         }
         OpenCodeModelCatalog(active.map { it.model(version) }, defaultPayload.await()?.data?.model(version))
     }
-    OpenCodeReadCache.shared.storeModelCatalog(catalog, key)
+    OpenCodeReadCache.shared.storeModelCatalog(catalog, key, server)
     return catalog
 }
 

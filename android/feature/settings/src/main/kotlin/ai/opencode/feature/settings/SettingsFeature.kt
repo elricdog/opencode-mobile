@@ -32,6 +32,7 @@ import ai.opencode.server.model.OpenCodeModel
 enum class ConnectionStatus { reconnecting, connected, disconnected }
 
 internal val AutomationsExperimentalKey = SharedKey.appStorage("experimental-automations", false)
+internal val StressTestExperimentalKey = SharedKey.appStorage("experimental-stress-test", false)
 
 /**
  * One page on Settings' own stack. [SettingsFeature.State.path] is the stack above the root page.
@@ -46,6 +47,8 @@ sealed interface SettingsPage {
     data object Sessions : SettingsPage
     /** Settings › Automations: server-side timer prompt automations. */
     data object Automations : SettingsPage
+    /** Settings › Experimental › Stress Test. */
+    data object StressTest : SettingsPage
     /** Settings › Connections: the server's providers and their connections. */
     data object Connections : SettingsPage
     /** Settings › Connections › Add Provider. */
@@ -183,6 +186,7 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
         data class Connections(val action: ConnectionsFeature.Action) : Action
         data class Automations(val action: AutomationsFeature.Action) : Action
         data class AutomationsExperimentalChanged(val enabled: Boolean) : Action
+        data class StressTestExperimentalChanged(val enabled: Boolean) : Action
         data class ModelVisibility(val action: ModelVisibilityFeature.Action) : Action
         data class Voice(val action: VoiceSettingsFeature.Action) : Action
 
@@ -382,6 +386,12 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
             }
             Reduced(state)
         }
+        is Action.StressTestExperimentalChanged -> {
+            if (shared(StressTestExperimentalKey).value != action.enabled) {
+                shared(StressTestExperimentalKey).set(action.enabled)
+            }
+            Reduced(state)
+        }
         is Action.WhatsNew -> whatsNew(state, action.action)
         is Action.ServerDetails, is Action.ModelVisibility, is Action.Voice, is Action.Automations -> Reduced(state)
         is Action.Connections -> {
@@ -415,6 +425,7 @@ class SettingsFeature : Reducer<SettingsFeature.State, SettingsFeature.Action> {
 
     private fun push(state: State, page: SettingsPage): Reduced<State, Action> {
         if (page == SettingsPage.Automations && !shared(AutomationsExperimentalKey).value) return Reduced(state)
+        if (page == SettingsPage.StressTest && !shared(StressTestExperimentalKey).value) return Reduced(state)
         var next = state.copy(path = state.path + page)
         val server = state.server
         if (page == SettingsPage.Automations && next.hasPendingAutomations && next.automations?.server != server) {

@@ -30,8 +30,10 @@ import ai.opencode.feature.drawer.HomeSnapshotDate
 import ai.opencode.feature.drawer.InboxSidebarFeature
 import ai.opencode.feature.drawer.keepingSettings
 import ai.opencode.feature.drawer.persistingSnapshot
+import ai.opencode.feature.drawer.retainedSettingsHomeChanged
 import ai.opencode.feature.media.BrowserFeature
 import ai.opencode.feature.session.SessionFeature
+import ai.opencode.feature.settings.StressTestFeature
 import ai.opencode.feature.settings.onboarding.ResonanceFeature
 import ai.opencode.feature.system.NotificationDestination
 import ai.opencode.feature.system.SessionDirectory
@@ -1247,6 +1249,19 @@ class AppFeature : Reducer<AppFeature.State, AppFeature.Action> {
                 ?.let { it.copy(serverReachability = reachability, inboxSidebarStatus = it.inboxSidebarStatus.copy(archived = action.archived)) }
                 ?.persistingSnapshot(dependency(HomeSnapshotDate).now()),
         )
+        val retainedSettingsUpdate = if (keepsSettings) {
+            val settingsUpdate = next.home?.retainedSettingsHomeChanged()?.let { Effect.send(Action.Home(it)) } ?: Effect.none()
+            val stressUpdate: Effect<Action> = when {
+                next.home?.stressTest == null -> Effect.none()
+                previous?.server != server -> Effect.send(
+                    Action.Home(HomeFeature.Action.StressTest(StressTestFeature.Action.ServerChanged(server))),
+                )
+                else -> Effect.send(Action.Home(HomeFeature.Action.StressTest(StressTestFeature.Action.ModelsChanged)))
+            }
+            Effect.merge(settingsUpdate, stressUpdate)
+        } else {
+            Effect.none()
+        }
         next = next.copy(
             isEditingServer = false,
             connection = State.Connection.Connected,
@@ -1271,9 +1286,9 @@ class AppFeature : Reducer<AppFeature.State, AppFeature.Action> {
         val destination = next.pendingNotification
         if (destination != null && destination.serverKey == server.persistenceID) {
             val read = startNotificationSessionRead(next, destination, server)
-            return Reduced(read.state, Effect.merge(forgotten, shares, system, landing, read.effect))
+            return Reduced(read.state, Effect.merge(forgotten, shares, system, landing, read.effect, retainedSettingsUpdate))
         }
-        return Reduced(next, Effect.merge(forgotten, shares, system, landing))
+        return Reduced(next, Effect.merge(forgotten, shares, system, landing, retainedSettingsUpdate))
     }
 
     /**

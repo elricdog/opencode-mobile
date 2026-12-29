@@ -205,10 +205,11 @@ internal suspend inline fun <reified T> request(
     followsRedirects: Boolean = true,
     isConnectionProbe: Boolean = false,
     server: OpenCodeServer,
+    pathIsEncoded: Boolean = false,
 ): T {
     val response = perform(
         path, query, method, body, timeout, idempotency, retry, followsRedirects,
-        isConnectionProbe = isConnectionProbe, server = server,
+        isConnectionProbe = isConnectionProbe, server = server, pathIsEncoded = pathIsEncoded,
     )
     return try {
         decodedAs(response.data)
@@ -225,6 +226,19 @@ internal suspend inline fun <reified T> capturedRequest(
     server: OpenCodeServer,
 ): Result<T> = try { Result.success(request<T>(path, query, timeout = timeout, server = server)) } catch (error: OpenCodeClientError) {
     Result.failure(error)
+}
+
+/** Preserves an already encoded path instead of escaping its percent bytes a second time. */
+private fun requestEndpoint(
+    server: OpenCodeServer,
+    path: String,
+    query: List<Pair<String, String>>,
+    pathIsEncoded: Boolean,
+): HttpUrl? {
+    if (!pathIsEncoded) return server.endpoint(path, query)
+    val endpoint = server.endpoint("/", query) ?: return null
+    val encodedPath = if (path.startsWith("/")) path else "/$path"
+    return endpoint.newBuilder().encodedPath(encodedPath).build()
 }
 
 /**
@@ -244,8 +258,9 @@ internal suspend fun perform(
     longPoll: Boolean = false,
     isConnectionProbe: Boolean = false,
     server: OpenCodeServer,
+    pathIsEncoded: Boolean = false,
 ): MeasuredResponse {
-    val url = server.endpoint(path, query) ?: throw OpenCodeClientError(localized(R.string.server_error_invalid_url))
+    val url = requestEndpoint(server, path, query, pathIsEncoded) ?: throw OpenCodeClientError(localized(R.string.server_error_invalid_url))
     val contact = server.persistenceID
     val idempotency = idempotency ?: RequestIdempotency.forMethod(method)
     // Only a read that can be sent again is cut off when the link changes: not a send or a reply
@@ -265,7 +280,7 @@ internal suspend fun perform(
             // Read before routing, so a change while the route is found counts.
             val epoch = link.epoch()
             val target = if (isConnectionProbe) server else link.route(server)
-            val targetURL = target.endpoint(path, query) ?: url
+            val targetURL = requestEndpoint(target, path, query, pathIsEncoded) ?: url
             val sentAt = Clock.liveValue.now()
             try {
                 performOnce(

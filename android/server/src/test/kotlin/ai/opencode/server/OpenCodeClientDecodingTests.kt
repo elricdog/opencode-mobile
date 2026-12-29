@@ -549,6 +549,20 @@ class OpenCodeClientDecodingTests {
     }
 
     @Test
+    fun modelCatalogCacheRejectsChangedCredentials() {
+        val cache = OpenCodeReadCache()
+        val catalog = OpenCodeModelCatalog(listOf(OpenCodeModel(modelID = "m", providerID = "p", name = "M")), defaultModel = null)
+        val server = OpenCodeServer(url = "https://stress.example", username = "user", password = "old")
+        val key = "${server.persistenceID}|"
+        cache.storeModelCatalog(catalog, key, server)
+
+        assertEquals(catalog, cache.modelCatalog(key, server))
+        assertEquals(catalog, cache.modelCatalog(key, server.copy(name = "Renamed")))
+        assertNull(cache.modelCatalog(key, server.copy(password = "new")))
+        assertNull(cache.modelCatalog(key, server.copy(headers = listOf(OpenCodeServer.Header("X-Stress-Test", "new")))))
+    }
+
+    @Test
     fun sessionLookupRegistryPreservesRemainingWaitersOnCancelAndRestartsWhenAllWaitersCancel() = runTest {
         val serverKey = "lookup-registry-${UUID.randomUUID().toString().lowercase()}"
         val expected = OpenCodeSession(

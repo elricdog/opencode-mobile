@@ -92,6 +92,10 @@ import ai.opencode.server.live.requestTranscribe
 import ai.opencode.server.live.requestGoal
 import ai.opencode.server.live.requestSwitchAgent
 import ai.opencode.server.live.requestSwitchModel
+import ai.opencode.server.live.requestStressTestCancel
+import ai.opencode.server.live.requestStressTestGet
+import ai.opencode.server.live.requestStressTestHistory
+import ai.opencode.server.live.requestStressTestRun
 import ai.opencode.server.live.requestTranscript
 import ai.opencode.server.live.requestUnarchiveSession
 import ai.opencode.server.live.requestViewSession
@@ -129,6 +133,8 @@ import ai.opencode.server.model.OpenCodeSession
 import ai.opencode.server.model.OpenCodeSessionPage
 import ai.opencode.server.model.OpenCodeSessionPageRequest
 import ai.opencode.server.model.OpenCodeSessionFamily
+import ai.opencode.server.model.StressTestConfig
+import ai.opencode.server.model.StressTestRun
 import ai.opencode.server.model.OpenCodeShell
 import ai.opencode.server.model.OpenCodeGoal
 import ai.opencode.server.model.OpenCodeJob
@@ -366,6 +372,11 @@ data class OpenCodeClient(
      * server holds the provider credential, so none travels with the phone.
      */
     val transcribe: suspend (server: OpenCodeServer, model: OpenCodeModelRef, audio: ByteArray, mime: String) -> String,
+    /** Starts a server-side stress test; the phone only configures and displays its state. */
+    val stressTestRun: suspend (server: OpenCodeServer, config: StressTestConfig) -> StressTestRun,
+    val stressTestGet: suspend (server: OpenCodeServer, id: String) -> StressTestRun,
+    val stressTestCancel: suspend (server: OpenCodeServer, id: String) -> Unit,
+    val stressTestHistory: suspend (server: OpenCodeServer) -> List<StressTestRun>,
 ) {
     companion object Key : DependencyKey<OpenCodeClient> {
         /** The cache key [cachedMarkdownImage] takes for a Markdown image on `server`. */
@@ -482,6 +493,10 @@ data class OpenCodeClient(
             mutedPushSessions = ::requestMutedPushSessions,
             setPushSessionMuted = ::requestSetPushSessionMuted,
             transcribe = ::requestTranscribe,
+            stressTestRun = ::requestStressTestRun,
+            stressTestGet = ::requestStressTestGet,
+            stressTestCancel = ::requestStressTestCancel,
+            stressTestHistory = ::requestStressTestHistory,
         )
 
         /**
@@ -593,6 +608,10 @@ data class OpenCodeClient(
                     mutedPushSessions = { _, _ -> unimplemented("mutedPushSessions") },
                     setPushSessionMuted = { _, _, _, _ -> unimplemented("setPushSessionMuted") },
                     transcribe = { _, _, _, _ -> unimplemented("transcribe") },
+                    stressTestRun = { _, _ -> unimplemented("stressTestRun") },
+                    stressTestGet = { _, _ -> unimplemented("stressTestGet") },
+                    stressTestCancel = { _, _ -> },
+                    stressTestHistory = { _ -> emptyList() },
                 )
             }
 

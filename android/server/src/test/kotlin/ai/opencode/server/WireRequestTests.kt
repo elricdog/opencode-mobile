@@ -19,8 +19,13 @@ import ai.opencode.server.model.OpenCodeDelivery
 import ai.opencode.server.model.OpenCodeGoal
 import ai.opencode.server.model.OpenCodeOutgoingAttachment
 import ai.opencode.server.model.OpenCodeJob
+import ai.opencode.server.model.OpenCodeModelRef
 import ai.opencode.server.model.OpenCodeShell
 import ai.opencode.server.model.OpenCodeShellOutputPage
+import ai.opencode.server.model.StressTestConfig
+import ai.opencode.server.model.StressTestRequestStatus
+import ai.opencode.server.model.StressTestStatus
+import ai.opencode.server.model.StressTestSummary
 import ai.opencode.server.testing.WireFixture
 import ai.opencode.server.testing.WireFixture.Reply
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +36,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -82,6 +88,9 @@ class WireRequestTests {
     ): String = """
         {"id":"$id","name":"$id","projectID":"project","directory":"/work/repo","trigger":$trigger,"tz":"UTC","action":$action,"status":"$status","runCount":0,"time":{"created":1795644290720,"updated":1795644290720}}
     """.trimIndent()
+
+    private fun stressTestRunResponse(id: String = "run_1", status: String = "running"): String =
+        """{"data":{"id":"$id","status":"$status","config":{"model":{"id":"gpt-5.4","providerID":"openai"},"slots":4,"contextTokens":8192,"cycles":3},"createdAt":1000,"results":[]}}"""
 
     @Test
     fun aSendToAFolderThatIsGoneSaysSo() = runTest {
@@ -868,6 +877,119 @@ class WireRequestTests {
                 )
                 assertNull("$tag/$kind", OpenCodeClientError.commandFailureMessage(body, "/api/session/ses_1"))
             }
+        }
+    }
+
+    @Test
+    fun stressTestRunPostsConfigAndOmitsUnsetOptionals() = runTest {
+        val full = StressTestConfig(
+            model = OpenCodeModelRef(id = "gpt-5.4", providerID = "openai", variant = "high"),
+            slots = 4,
+            contextTokens = 8192,
+            cycles = 3,
+            reasoning = "medium",
+            maxOutputTokens = 2048,
+            temperature = 0.25,
+        )
+        val minimal = StressTestConfig(
+            model = OpenCodeModelRef(id = "gpt-5.4", providerID = "openai"),
+            slots = 1,
+            contextTokens = 1,
+            cycles = 1,
+        )
+        withFixture(WireFixture { Reply.Json(200, stressTestRunResponse()) }) { fixture ->
+            val client = OpenCodeClient.liveValue
+            val started = client.stressTestRun(fixture.server, full)
+            client.stressTestRun(fixture.server, minimal)
+
+            assertTrue(started.isRunning)
+            assertEquals(
+                listOf("POST /api/experimental/stress-test/run", "POST /api/experimental/stress-test/run"),
+                fixture.requests.map { it.route },
+            )
+            assertEquals(
+                json("""{"model":{"id":"gpt-5.4","providerID":"openai","variant":"high"},"slots":4,"contextTokens":8192,"cycles":3,"reasoning":"medium","maxOutputTokens":2048,"temperature":0.25}"""),
+                fixture.requests[0].json(),
+            )
+            val omitted = fixture.requests[1].json()
+            assertEquals(json("""{"model":{"id":"gpt-5.4","providerID":"openai"},"slots":1,"contextTokens":1,"cycles":1}"""), omitted)
+            assertFalse(omitted.containsKey("reasoning"))
+            assertFalse(omitted.containsKey("maxOutputTokens"))
+            assertFalse(omitted.containsKey("temperature"))
+            assertFalse(omitted.getValue("model").jsonObject.containsKey("variant"))
+        }
+    }
+
+    @Test
+    fun stressTestGetEncodesTheRunID() = runTest {
+        withFixture(WireFixture { Reply.Json(200, stressTestRunResponse()) }) { fixture ->
+            val run = OpenCodeClient.liveValue.stressTestGet(fixture.server, "run/1 ?#%")
+            assertEquals("run_1", run.id)
+            assertEquals(
+                "GET /api/experimental/stress-test/run/run%2F1%20%3F%23%25",
+                fixture.requests.single().route,
+            )
+        }
+    }
+
+    @Test
+    fun stressTestCancelAcceptsNoContent() = runTest {
+        withFixture(WireFixture { Reply.status(204) }) { fixture ->
+            OpenCodeClient.liveValue.stressTestCancel(fixture.server, "run_1")
+            val request = fixture.requests.single()
+            assertEquals("POST /api/experimental/stress-test/run/run_1/cancel", request.route)
+            assertTrue(request.body.isEmpty())
+        }
+    }
+
+    @Test
+    fun stressTestHistoryDecodesRunsResultsAndSummary() = runTest {
+        val body = """{"data":[
+            {"id":"run_new","status":"completed","config":{"model":{"id":"gpt-5.4","providerID":"openai","variant":"high"},"slots":2,"contextTokens":100,"cycles":1,"reasoning":"high","maxOutputTokens":50,"temperature":0.5},"createdAt":2000.5,"finishedAt":2100.5,"results":[
+                {"cycle":1,"slot":2,"status":"completed","totalMs":12.5,"ttftMs":3.5,"prefillTokensPerSecond":100.25,"decodeTokensPerSecond":50.5,"inputTokens":10,"outputTokens":5,"reasoningTokens":2},
+                {"cycle":1,"slot":3,"status":"error","totalMs":20,"error":"boom"}
+            ],"summary":{"requests":2,"succeeded":1,"failed":1,"totalMs":30.5,"averageTotalMs":15.25,"averageTtftMs":3.5,"averagePrefillTokensPerSecond":100.25,"averageDecodeTokensPerSecond":50.5,"inputTokens":10,"outputTokens":5,"reasoningTokens":2}},
+            {"id":"run_old","status":"cancelled","config":{"model":{"id":"gpt-5.4","providerID":"openai"},"slots":1,"contextTokens":1,"cycles":1},"createdAt":1000,"error":"stopped","results":[]}
+        ]}"""
+        withFixture(WireFixture { Reply.Json(200, body) }) { fixture ->
+            val runs = OpenCodeClient.liveValue.stressTestHistory(fixture.server)
+            assertEquals(listOf("run_new", "run_old"), runs.map { it.id })
+            val completed = runs.first()
+            assertEquals(StressTestStatus.Completed, completed.status)
+            assertTrue(completed.isTerminal)
+            assertFalse(completed.isRunning)
+            assertEquals(2000.5, completed.createdAt, 0.0)
+            assertEquals(2100.5, requireNotNull(completed.finishedAt), 0.0)
+            assertEquals(StressTestRequestStatus.Completed, completed.results[0].status)
+            assertEquals(12.5, completed.results[0].totalMs, 0.0)
+            assertEquals(3.5, requireNotNull(completed.results[0].ttftMs), 0.0)
+            assertEquals(100.25, requireNotNull(completed.results[0].prefillTokensPerSecond), 0.0)
+            assertEquals(50.5, requireNotNull(completed.results[0].decodeTokensPerSecond), 0.0)
+            assertEquals(10, completed.results[0].inputTokens)
+            assertEquals(5, completed.results[0].outputTokens)
+            assertEquals(2, completed.results[0].reasoningTokens)
+            assertNull(completed.results[0].error)
+            assertEquals(StressTestRequestStatus.Error, completed.results[1].status)
+            assertEquals("boom", completed.results[1].error)
+            assertEquals(
+                StressTestSummary(
+                    requests = 2,
+                    succeeded = 1,
+                    failed = 1,
+                    totalMs = 30.5,
+                    averageTotalMs = 15.25,
+                    averageTtftMs = 3.5,
+                    averagePrefillTokensPerSecond = 100.25,
+                    averageDecodeTokensPerSecond = 50.5,
+                    inputTokens = 10,
+                    outputTokens = 5,
+                    reasoningTokens = 2,
+                ),
+                completed.summary,
+            )
+            assertEquals("stopped", runs[1].error)
+            assertNull(runs[1].finishedAt)
+            assertEquals("GET /api/experimental/stress-test/history", fixture.requests.single().route)
         }
     }
 

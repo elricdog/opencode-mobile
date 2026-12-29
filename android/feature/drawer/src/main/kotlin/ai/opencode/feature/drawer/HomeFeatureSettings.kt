@@ -24,6 +24,7 @@ import ai.opencode.feature.settings.ConnectionStatus
 import ai.opencode.feature.settings.HomeSettingsFeature
 import ai.opencode.feature.settings.SettingsFeature
 import ai.opencode.feature.settings.SettingsPage
+import ai.opencode.feature.settings.StressTestFeature
 import ai.opencode.feature.settings.SettingsFeature.SettingsDelegate
 import ai.opencode.feature.settings.whatsnew.WhatsNewEntry
 import ai.opencode.feature.settings.whatsnew.WhatsNewFeature
@@ -50,7 +51,9 @@ internal fun State.presentingSettings(settings: SettingsFeature.State): State {
         else -> AutomationsFeature.State.create(server)
     }
     val home = settingsHome
+    val stressTest = stressTest ?: StressTestFeature.create(server)
     return copy(
+        stressTest = stressTest,
         settings = settings.copy(
             automations = nextAutomations,
             voice = settings.voice.copy(server = home.server ?: settings.voice.server, sessions = sessions),
@@ -81,9 +84,16 @@ private val State.settingsHome: SettingsFeature.Action.HomeChanged
 internal val State.settingsHomeInput: SettingsFeature.Action.HomeChanged?
     get() = if (settings == null) null else settingsHome
 
+/** Sends the retained Settings the connection of a Home replacement made outside Home's reducer. */
+fun State.retainedSettingsHomeChanged(): HomeFeature.Action? =
+    settingsHomeInput?.let { Action.SettingsScreen(PresentationAction.Presented(it)) }
+
 /** What Settings shows of Home's notification state while it's up (null while it isn't). */
 internal val State.settingsNotificationsInput: SettingsFeature.Action.NotificationsChanged?
     get() = if (settings == null) null else SettingsFeature.Action.NotificationsChanged(notificationState)
+
+internal val State.stressTestPageVisible: Boolean
+    get() = settings?.let { SettingsPage.StressTest in it.path } == true
 
 /** The drawer's What's New row, read again from What's New's shared keys. */
 internal fun State.refreshingWhatsNewButton(): State {
