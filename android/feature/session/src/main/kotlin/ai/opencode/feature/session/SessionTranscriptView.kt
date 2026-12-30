@@ -631,7 +631,7 @@ object SessionTranscriptView {
                 host?.dismissComposerKeyboard()
                 val addDrawing = drawingHandler(store)
                 val server = store.state.server
-                val directory = store.state.session?.directory
+                val directory = store.state.effectiveDirectory
                 val checks = dependency(AgentFileChecks)
                 val file = checks.shown(server, directory, action.file) ?: action.file
                 val target = AgentFileDestination(file, directory)

@@ -4,18 +4,27 @@ import ai.opencode.core.dependencies.Clock
 import ai.opencode.core.dependencies.DependencyValues
 import ai.opencode.core.dependencies.ImmediateClock
 import ai.opencode.core.dependencies.UuidClient
+import ai.opencode.core.files.ComposerFileStaging
+import ai.opencode.core.files.ComposerStagedFile
+import ai.opencode.core.files.PhoneFolderGrant
 import ai.opencode.core.store.PresentationAction
 import ai.opencode.feature.composer.PromptOutbox
 import ai.opencode.feature.composer.UndeliveredPrompts
+import ai.opencode.feature.media.AgentFileShareClient
+import ai.opencode.feature.media.WorkspaceHtmlDocument
+import ai.opencode.feature.media.WorkspaceResourceSource
 import ai.opencode.feature.session.FolderBrowserFeature.Listing
 import ai.opencode.feature.session.FolderBrowserFeature.Route
 import ai.opencode.feature.session.SessionFeature.Action
+import ai.opencode.feature.session.SessionFeature.State
 import ai.opencode.feature.session.SessionTestSupport.Harness
 import ai.opencode.feature.session.SessionTestSupport.LockIsolated
 import ai.opencode.feature.session.SessionTestSupport.append
 import ai.opencode.feature.session.SessionTestSupport.increment
 import ai.opencode.feature.session.SessionTestSupport.receive
 import ai.opencode.feature.session.SessionTestSupport.sessionTest
+import ai.opencode.feature.session.SessionTestSupport.testServer
+import ai.opencode.feature.session.SessionTestSupport.testSession
 import ai.opencode.server.OpenCodeClient
 import ai.opencode.server.OpenCodeClientError
 import ai.opencode.server.OpenCodeServer
@@ -25,6 +34,7 @@ import ai.opencode.server.model.OpenCodePendingRequests
 import ai.opencode.server.model.OpenCodeProject
 import ai.opencode.server.model.OpenCodeSession
 import ai.opencode.server.model.OpenCodeTranscriptItem
+import android.app.Activity
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,6 +42,8 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -145,6 +157,196 @@ class NewSessionDraftTests {
         assertEquals(first.recentProjects, order.projects)
         order = order.update(next.recentProjects, chosen = next.draftProject, identity = next.taskIdentity)
         assertEquals(listOf(folder), order.projects)
+    }
+
+    @Test fun phoneFolderGrantKeyRequiresASession() = draftTest { h ->
+        val draft = h.draft()
+        assertNull(draft.phoneFolderGrantKey)
+        val session = OpenCodeSession(
+            id = "ses_phone",
+            serverTitle = "Phone files",
+            projectID = "p1",
+            directory = "/srv/code/project-1",
+            updatedAt = SessionTestSupport.distantPast,
+        )
+        val state = draft.copy(session = session)
+        assertEquals("${server.persistenceID}|ses_phone", state.phoneFolderGrantKey)
+    }
+
+    @Test fun phoneFolderBrowserBindsDelegatesToGrantAndDocument() {
+        val grant = PhoneFolderGrant("content://documents/tree/root", "root", "Phone")
+        val other = PhoneFolderGrant("content://documents/tree/other", "other", "Other")
+        val entry = PhoneFileEntry(
+            documentID = "doc-file",
+            contentUri = "content://documents/tree/root/doc-file",
+            displayName = "index.html",
+            path = "index.html",
+            isDirectory = false,
+        )
+        val listing = PhoneDirectoryListing(PhoneFiles.rootEntry(grant), listOf(entry))
+        val state = PhoneFolderBrowserFeature.State(
+            grant = grant,
+            listings = mapOf(PhoneFolderBrowserFeature.Route.Root to listing),
+        )
+        assertTrue(state.allowsOpen(grant, entry))
+        assertFalse(state.allowsOpen(other, entry))
+        assertFalse(state.allowsOpen(grant, entry.copy(documentID = "other")))
+        assertFalse(state.allowsOpen(grant, entry.copy(contentUri = "content://documents/tree/root/other")))
+        assertFalse(state.allowsOpen(grant, entry.copy(path = "../secret.txt")))
+    }
+
+    @Test fun stalePhoneFileCompletionCannotOpenAnotherOperation() = sessionTest { h ->
+        val session = testSession()
+        val grant = PhoneFolderGrant("content://documents/tree/root", "root", "Phone")
+        val entry = PhoneFileEntry(
+            documentID = "doc-file",
+            contentUri = "content://documents/tree/root/doc-file",
+            displayName = "notes.txt",
+            path = "notes.txt",
+            isDirectory = false,
+        )
+        val browser = PhoneFolderBrowserFeature.State(
+            grant = grant,
+            listings = mapOf(
+                PhoneFolderBrowserFeature.Route.Root to PhoneDirectoryListing(PhoneFiles.rootEntry(grant), listOf(entry)),
+            ),
+        )
+        val state = h.state {
+            SessionFeature.State.session(server = testServer, session = session, cachedItems = emptyList())
+        }.copy(
+            activePicker = State.ActivePicker.files,
+            filesSource = State.FilesSource.Phone,
+            phoneFolderBrowser = browser,
+            filesGeneration = 7,
+        )
+        val identity = state.taskIdentity
+        val staged = ComposerStagedFile(UUID(0, 1), "notes.txt", "text/plain", 1, File("notes.txt"))
+        val views = LockIsolated(0)
+        val store = h.store(state) {
+            this[AgentFileShareClient] = AgentFileShareClient(
+                share = { _, _ -> false },
+                view = { _, _ -> views.increment(); true },
+            )
+        }
+        store.send(Action.PhoneFileStaged(staged, identity, operation = 6))
+        assertEquals(0, views.value)
+        store.send(Action.PhoneFileStaged(staged, identity, operation = 7))
+        assertEquals(1, views.value)
+        store.finish()
+    }
+
+    @Test fun stalePhoneFolderResultsAreIgnored() = sessionTest { h ->
+        val state = h.state {
+            SessionFeature.State.session(server = testServer, session = testSession(), cachedItems = emptyList())
+        }.copy(activePicker = State.ActivePicker.files, filesGeneration = 7)
+        val identity = state.taskIdentity
+        val grants = LockIsolated(0)
+        val store = h.store(state) {
+            this[PhoneFileClient] = PhoneFileClient(
+                createGrantHandler = { _, _ ->
+                    grants.increment()
+                    PhoneFolderGrant("content://documents/tree/root", "root", "Phone")
+                },
+            )
+        }
+        store.send(Action.PhoneFolderPicked(Activity.RESULT_OK, null, identity, operation = 6))
+        store.send(Action.PhoneFolderPicked(Activity.RESULT_OK, null, identity.copy(sessionID = "other"), operation = 7))
+        assertEquals(0, grants.value)
+        store.finish()
+    }
+
+    @Test fun aNewFileOperationRejectsAnOlderWorkspaceCompletion() = sessionTest { h ->
+        val state = h.state {
+            SessionFeature.State.session(server = testServer, session = testSession(), cachedItems = emptyList())
+        }.copy(activePicker = State.ActivePicker.files, filesGeneration = 7)
+        val identity = state.taskIdentity
+        val source = object : WorkspaceResourceSource {
+            override suspend fun read(relativePath: String): ByteArray? = null
+            override fun mimeType(relativePath: String): String = "text/html"
+        }
+        val document = WorkspaceHtmlDocument("index.html", "index.html", "<p>old</p>", source)
+        val store = h.store(state)
+        store.send(Action.FilesOperationStarted) { it.copy(filesGeneration = it.filesGeneration + 1) }
+        assertEquals(8L, store.state.filesGeneration)
+        store.send(Action.WorkspaceFileReady(document, identity, operation = 7))
+        assertNull(store.state.browser.workspace)
+        assertEquals(State.ActivePicker.files, store.state.activePicker)
+        store.finish()
+    }
+
+    @Test fun workspaceCompletionKeepsThePhoneFilesSource() = sessionTest { h ->
+        val grant = PhoneFolderGrant("content://documents/tree/root", "root", "Phone")
+        val state = h.state {
+            SessionFeature.State.session(server = testServer, session = testSession(), cachedItems = emptyList())
+        }.copy(
+            activePicker = State.ActivePicker.files,
+            filesSource = State.FilesSource.Phone,
+            filesGeneration = 7,
+        )
+        val source = PhoneWorkspaceResourceSource(grant, client = PhoneFileClient())
+        val document = WorkspaceHtmlDocument("index.html", "index.html", "<p>phone</p>", source)
+        val reduced = SessionFeature().reduceBrowserAndBackgroundWork(
+            state,
+            Action.WorkspaceFileReady(document, state.taskIdentity, operation = 7),
+        )
+        assertEquals(State.FilesSource.Phone, reduced?.state?.filesSource)
+        assertEquals(null, reduced?.state?.activePicker)
+        assertEquals(8L, reduced?.state?.filesGeneration)
+    }
+
+    @Test fun phoneNativeOpenCancelsThePendingWorkspaceRead() = sessionTest { h ->
+        val grant = PhoneFolderGrant("content://documents/tree/root", "root", "Phone")
+        val notes = PhoneFileEntry(
+            documentID = "doc-notes",
+            contentUri = "content://documents/tree/root/doc-notes",
+            displayName = "notes.txt",
+            path = "notes.txt",
+            isDirectory = false,
+        )
+        val browser = PhoneFolderBrowserFeature.State(
+            grant = grant,
+            listings = mapOf(
+                PhoneFolderBrowserFeature.Route.Root to PhoneDirectoryListing(PhoneFiles.rootEntry(grant), listOf(notes)),
+            ),
+        )
+        val state = h.state {
+            SessionFeature.State.session(server = testServer, session = testSession(), cachedItems = emptyList())
+        }.copy(
+            activePicker = State.ActivePicker.files,
+            filesSource = State.FilesSource.Phone,
+            phoneFolderBrowser = browser,
+            filesGeneration = 7,
+        )
+        val identity = state.taskIdentity
+        val started = LockIsolated(0)
+        val cancelled = LockIsolated(0)
+        val source = object : WorkspaceResourceSource {
+            override suspend fun read(relativePath: String): ByteArray? {
+                started.increment()
+                try {
+                    awaitCancellation()
+                } finally {
+                    cancelled.increment()
+                }
+            }
+
+            override fun mimeType(relativePath: String): String = "text/html"
+        }
+        val store = h.store(state) {
+            this[PhoneFileClient] = PhoneFileClient(
+                stageEntryHandler = { _, _, _, _ -> ComposerFileStaging.BoundedStageResult.Cancelled },
+            )
+        }
+        store.exhaustive = false
+        store.send(Action.OpenWorkspaceFile(source, "index.html", "index.html", identity, operation = 7))
+        SessionTestSupport.settle()
+        assertEquals(1, started.value)
+        assertEquals(8L, store.state.filesGeneration)
+        store.send(Action.PhoneFileTapped(grant, notes, identity, operation = 8))
+        SessionTestSupport.settle()
+        assertEquals(1, cancelled.value)
+        assertEquals(9L, store.state.filesGeneration)
+        store.finish()
     }
 
     @Test fun theListShowsTheFiveMostRecentProjects() = draftTest { h ->
@@ -366,6 +568,74 @@ class NewSessionDraftTests {
         store.finish()
     }
 
+    @Test fun sessionFilesCannotEscapeTheirProjectDirectory() {
+        val state = FolderBrowserFeature.State(
+            server = server,
+            mode = FolderBrowserFeature.Mode.Files,
+            rootDirectory = "/work/project",
+        )
+        assertTrue(state.allows("/work/project"))
+        assertTrue(state.allows("/work/project/src/main.kt"))
+        assertEquals("src/main.kt", state.relativeFilePath("/work/project/src/main.kt"))
+        assertNull(state.relativeFilePath("/work/project-other/secret.txt"))
+        assertFalse(state.allows("/work/project-other/secret.txt"))
+        assertFalse(state.allows("/work/project/../secret.txt"))
+        assertFalse(state.allows("/etc/passwd"))
+
+        val windows = state.copy(rootDirectory = "C:\\work\\project")
+        assertTrue(windows.allows("C:/work/project/src/main.kt"))
+        assertFalse(windows.allows("c:\\work\\project-other\\secret.txt"))
+        assertFalse(windows.allows("C:\\work\\project\\..\\secret.txt"))
+        val windowsWithRoute = windows.copy(
+            routes = listOf(Route("C:\\work\\project"), Route("C:\\work\\project\\src")),
+        )
+        assertTrue(windowsWithRoute.allowsDirectChild("C:/work/project/src/main.kt"))
+        assertFalse(windowsWithRoute.allowsDirectChild("C:/work/project/README.md"))
+    }
+
+    @Test fun scopedListingsKeepOnlyDirectChildren() {
+        val root = Route("/work/project")
+        val src = Route("/work/project/src")
+        val state = FolderBrowserFeature.State(
+            server = server,
+            mode = FolderBrowserFeature.Mode.Files,
+            rootDirectory = "/work/project",
+            routes = listOf(root, src),
+        )
+        assertTrue(state.allowsDirectChild("/work/project/src/main.kt"))
+        assertFalse(state.allowsDirectChild("/work/project/README.md"))
+        assertFalse(state.allowsDirectChild("/work/project/src/nested/deep.txt"))
+        assertFalse(state.allowsDirectChild("/work/project/src"))
+
+        val reduced = FolderBrowserFeature().reduce(
+            state,
+            FolderBrowserFeature.Action.Listed(
+                src,
+                Result.success(
+                    OpenCodeDirectoryListing(
+                        directory = "/work/project/src",
+                        folders = listOf("/work/project/src/nested", "/work/project", "/work/other"),
+                        files = listOf("/work/project/src/README.md", "/work/project/secret.txt"),
+                    ),
+                ),
+                rootDirectory = "/work/project",
+            ),
+        )
+        val loaded = reduced.state.listings[src] as Listing.Loaded
+        assertEquals(listOf("/work/project/src/nested"), loaded.listing.folders)
+        assertEquals(listOf("/work/project/src/README.md"), loaded.listing.files)
+
+        val outside = FolderBrowserFeature().reduce(
+            state,
+            FolderBrowserFeature.Action.Listed(
+                src,
+                Result.success(OpenCodeDirectoryListing(directory = "/work/other", folders = emptyList())),
+                rootDirectory = "/work/project",
+            ),
+        )
+        assertTrue(outside.state.listings[src] is Listing.Failed)
+    }
+
     @Test fun theTitleMenuClimbsToAnyFolderAbove() = draftTest { h ->
         val code = Route(path = "/srv/code")
         val state = FolderBrowserFeature.State(server = server).copy(
@@ -390,6 +660,12 @@ class NewSessionDraftTests {
         }
         assertEquals(listOf("/", "/Users", "/Users/sam"), FolderBrowserFeature.ancestors("/Users/sam/code"))
         assertTrue(FolderBrowserFeature.ancestors("/").isEmpty())
+        assertEquals("project", FolderBrowserFeature.name("C:\\work\\project"))
+        assertEquals("C:/", FolderBrowserFeature.name("C:\\"))
+        assertEquals(
+            listOf("C:/", "C:/work", "C:/work/project"),
+            FolderBrowserFeature.ancestors("C:\\work\\project\\src"),
+        )
         store.finish()
     }
 

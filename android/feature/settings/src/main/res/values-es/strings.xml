@@ -443,4 +443,9 @@
     <string name="settings_whatsnew_entry_remote_automations_example">Actívala, abre Automatizaciones y pausa una.</string>
     <string name="settings_whatsnew_entry_catalan_and_spanish_title">Catalán y español</string>
     <string name="settings_whatsnew_entry_catalan_and_spanish_summary">Las cadenas de la app ahora están completas en catalán y español; siguen el idioma del sistema.</string>
+    <string name="settings_whatsnew_entry_session_files_title">Archivos de la sesión</string>
+    <string name="settings_whatsnew_entry_session_files_summary">Explora los archivos del proyecto del servidor o de una carpeta que concedas en este teléfono. HTML se abre en una vista previa aislada; los demás archivos se abren con el visor nativo o una aplicación externa.</string>
+    <string name="settings_whatsnew_entry_session_files_detail_1">Los archivos del servidor usan autenticación y se limitan al directorio del proyecto de la sesión.</string>
+    <string name="settings_whatsnew_entry_session_files_detail_2">El acceso al teléfono requiere tu permiso, y los scripts y recursos HTML permanecen dentro del entorno aislado.</string>
+    <string name="settings_whatsnew_entry_session_files_example">Abre la hoja Archivos de una sesión, elige Servidor o Teléfono y toca un documento</string>
 </resources>

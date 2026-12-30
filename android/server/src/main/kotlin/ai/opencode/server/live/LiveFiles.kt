@@ -12,6 +12,7 @@ import ai.opencode.server.ServerLinkClient
 import ai.opencode.server.OpenCodeTransport
 import ai.opencode.core.files.AttachmentFileType
 import ai.opencode.server.model.FileReadTarget
+import ai.opencode.server.model.AgentFileReference
 import ai.opencode.server.model.OpenCodeDirectoryListing
 import ai.opencode.server.model.OpenCodeUploadEvent
 import ai.opencode.server.retry.NetworkRetry
@@ -40,6 +41,7 @@ import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 
 private const val MAX_IMAGE_BYTES = 25 * 1024 * 1024
+private const val MAX_WORKSPACE_FILE_BYTES = 16L * 1024 * 1024
 
 /**
  * Decoded Markdown image bytes by cache key, bounded by bytes, least recently used out first.
@@ -239,10 +241,18 @@ private suspend fun writeUpload(url: HttpUrl, file: File, server: OpenCodeServer
     return decodedAs<DataPayload<WrittenFilePayload>>(response.body).data.path
 }
 
-internal suspend fun requestListDirectory(server: OpenCodeServer, path: String?): OpenCodeDirectoryListing {
+internal suspend fun requestListDirectory(
+    server: OpenCodeServer,
+    path: String?,
+    location: String? = null,
+): OpenCodeDirectoryListing {
+    val query = buildList {
+        if (location != null) add("location[directory]" to location)
+        path?.let { add("path" to it) }
+    }
     val payload = try {
-        // No location: the server's default one, already running, resolves absolute paths anywhere on its disk.
-        request<DirectoryListingPayload>("/api/fs/list", query = path?.let { listOf("path" to it) } ?: emptyList(), server = server)
+        // Without a location, the server's default one resolves absolute paths anywhere on its disk.
+        request<DirectoryListingPayload>("/api/fs/list", query = query, server = server)
     } catch (error: OpenCodeClientError) {
         // A missing folder, or a file, answers 500. Only the words change.
         if (error.statusCode != null && error.statusCode != 401) throw error.copy(message = localized(R.string.server_error_list_folder))
@@ -251,24 +261,130 @@ internal suspend fun requestListDirectory(server: OpenCodeServer, path: String?)
     return directoryListing(payload.location.directory, path, payload.data.map { it.path to it.type })
 }
 
+internal suspend fun requestListDirectoryScoped(
+    server: OpenCodeServer,
+    directory: String,
+    path: String?,
+): OpenCodeDirectoryListing {
+    val requested = resolveDirectoryPath(directory, path)
+        ?: throw OpenCodeClientError(localized(R.string.server_error_invalid_url))
+    if (!containsDirectory(directory, requested)) {
+        throw OpenCodeClientError(localized(R.string.server_error_invalid_url))
+    }
+    val relative = relativeDirectoryPath(directory, requested)
+        ?: throw OpenCodeClientError(localized(R.string.server_error_invalid_url))
+    val listing = requestListDirectory(server, relative.ifEmpty { null }, location = directory)
+    return confineDirectoryListing(listing, directory, requested)
+        ?: throw OpenCodeClientError(localized(R.string.server_error_list_folder))
+}
+
+private fun resolveDirectoryPath(location: String, path: String?): String? {
+    val base = normalizedServerPath(location) ?: return null
+    val value = path ?: return base
+    if (value.isEmpty()) return base
+    if (value.startsWith("//") || value.startsWith("\\\\") ||
+        (Regex("^[A-Za-z]:").containsMatchIn(value) && !AgentFileReference.isWindowsAbsolute(value))
+    ) return null
+    val windows = AgentFileReference.isWindowsAbsolute(location) || AgentFileReference.isWindowsAbsolute(value)
+    if (!windows && value.contains('\\')) return null
+    val candidate = if (windows) value.replace('\\', '/') else value
+    val resolved = when {
+        AgentFileReference.isWindowsAbsolute(candidate) -> candidate
+        candidate.startsWith('/') && windows -> "${base.take(2)}$candidate"
+        candidate.startsWith('/') -> candidate
+        else -> "$base/$candidate"
+    }
+    return normalizedServerPath(resolved)
+}
+
+private fun normalizedServerPath(path: String): String? =
+    AgentFileReference.normalizedWindows(path) ?: AgentFileReference.normalized(path)
+
+private fun containsDirectory(root: String, candidate: String): Boolean {
+    val rootPath = normalizedServerPath(root) ?: return false
+    val candidatePath = normalizedServerPath(candidate) ?: return false
+    val windows = AgentFileReference.isWindowsAbsolute(root) || AgentFileReference.isWindowsAbsolute(candidate)
+    val rootKey = if (windows) rootPath.lowercase() else rootPath
+    val candidateKey = if (windows) candidatePath.lowercase() else candidatePath
+    val prefix = if (rootKey.endsWith('/')) rootKey else "$rootKey/"
+    return candidateKey == rootKey || candidateKey.startsWith(prefix)
+}
+
+private fun relativeDirectoryPath(root: String, candidate: String): String? {
+    val rootPath = normalizedServerPath(root) ?: return null
+    val candidatePath = normalizedServerPath(candidate) ?: return null
+    if (!containsDirectory(rootPath, candidatePath)) return null
+    val windows = AgentFileReference.isWindowsAbsolute(root) || AgentFileReference.isWindowsAbsolute(candidate)
+    val rootKey = if (windows) rootPath.lowercase() else rootPath
+    val candidateKey = if (windows) candidatePath.lowercase() else candidatePath
+    if (rootKey == candidateKey) return ""
+    val prefixLength = if (rootPath.endsWith('/')) rootPath.length else rootPath.length + 1
+    if (candidatePath.length < prefixLength || !sameDirectory(rootPath, candidatePath.substring(0, rootPath.length))) return null
+    return candidatePath.substring(prefixLength)
+}
+
+private fun sameDirectory(first: String, second: String): Boolean =
+    containsDirectory(first, second) && containsDirectory(second, first)
+
+private fun isDirectChild(directory: String, candidate: String): Boolean {
+    val parent = normalizedServerPath(directory) ?: return false
+    val child = normalizedServerPath(candidate) ?: return false
+    val windows = AgentFileReference.isWindowsAbsolute(directory) || AgentFileReference.isWindowsAbsolute(candidate)
+    val parentKey = if (windows) parent.lowercase() else parent
+    val childKey = if (windows) child.lowercase() else child
+    val prefix = if (parentKey.endsWith('/')) parentKey else "$parentKey/"
+    if (!childKey.startsWith(prefix)) return false
+    val remainder = childKey.substring(prefix.length)
+    return remainder.isNotEmpty() && !remainder.contains('/')
+}
+
+private fun confineDirectoryListing(
+    listing: OpenCodeDirectoryListing,
+    location: String,
+    requested: String,
+): OpenCodeDirectoryListing? {
+    if (!containsDirectory(location, requested) || !sameDirectory(listing.directory, requested)) return null
+    return listing.copy(
+        folders = listing.folders.filter { isDirectChild(requested, it) },
+        files = listing.files.filter { isDirectChild(requested, it) },
+    )
+}
+
+/** One file below [directory], read through the authenticated, location-confined reader. */
+internal suspend fun requestFileBytes(server: OpenCodeServer, directory: String, relativePath: String): ByteArray {
+    val invalid = relativePath.isEmpty() || relativePath.startsWith('/') || relativePath.contains('\\') ||
+        relativePath.any { it.isISOControl() } || Regex("^[A-Za-z]:").containsMatchIn(relativePath) ||
+        relativePath.split('/').any { it.isEmpty() || it == "." || it == ".." }
+    if (invalid) throw OpenCodeClientError(localized(R.string.server_error_invalid_url))
+    val response = perform(
+        path = "/api/fs/read/$relativePath",
+        query = locationQuery(directory),
+        server = server,
+        maxBytes = MAX_WORKSPACE_FILE_BYTES,
+    )
+    return response.data
+}
+
 /** Entry paths are relative to the location. Folders sort by name, hidden ones after the rest. */
 internal fun directoryListing(location: String, path: String?, entries: List<Pair<String, String>>): OpenCodeDirectoryListing {
-    val base = File(location)
     fun resolve(relative: String): String {
-        val file = if (relative.startsWith("/")) File(relative) else File(base, relative)
-        val normalized = file.toPath().normalize().toString()
-        return normalized.ifEmpty { "/" }
+        AgentFileReference.normalizedWindows(relative)?.let { return it }
+        if (relative.startsWith('/')) return AgentFileReference.normalized(relative) ?: "/"
+        val base = AgentFileReference.normalizedWindows(location) ?: AgentFileReference.normalized(location) ?: location
+        val combined = "$base/$relative"
+        return AgentFileReference.normalizedWindows(combined) ?: AgentFileReference.normalized(combined) ?: combined
     }
     val directory = resolve(path ?: location)
-    val folders = entries.filter { it.second == "directory" }.map { resolve(it.first) }.filter { it != directory }
     fun name(path: String) = path.trimEnd('/').substringAfterLast('/')
     val collator = standardCollator()
-    val sorted = folders.toSet().sortedWith { x, y ->
+    fun sorted(paths: List<String>): List<String> = paths.toSet().sortedWith { x, y ->
         val a = name(x)
         val b = name(y)
         if (a.startsWith(".") != b.startsWith(".")) (if (!a.startsWith(".")) -1 else 1) else naturalCompare(a, b, collator)
     }
-    return OpenCodeDirectoryListing(directory, sorted)
+    val folders = sorted(entries.filter { it.second == "directory" }.map { resolve(it.first) }.filter { it != directory })
+    val files = sorted(entries.filter { it.second == "file" }.map { resolve(it.first) }.filter { it != directory })
+    return OpenCodeDirectoryListing(directory, folders, files)
 }
 
 /** `localizedStandardCompare`: case-insensitive, digit runs compared by value. */

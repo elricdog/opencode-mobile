@@ -34,6 +34,7 @@ internal fun SessionFeature.reduceCore(state: State, action: Action): Reduced<St
 
 private object ShellOutputSlot
 private object FolderBrowserSlot
+private object PhoneFolderBrowserSlot
 private object VoiceSlot
 
 /** Double optional for the call's viewing page. */
@@ -130,6 +131,17 @@ internal fun SessionFeature.composedBody(): Reducer<State, Action> {
             action = { (it as? Action.FolderBrowser)?.action },
             embed = Action::FolderBrowser,
             child = FolderBrowserFeature(),
+            childID = { listOf(it.server.persistenceID, it.mode, it.rootDirectory) },
+        )
+        reducer = ifLet(
+            id = PhoneFolderBrowserSlot,
+            parent = reducer,
+            state = { it.phoneFolderBrowser },
+            setState = { s, c -> s.copy(phoneFolderBrowser = c) },
+            action = { (it as? Action.PhoneFolderBrowser)?.action },
+            embed = Action::PhoneFolderBrowser,
+            child = PhoneFolderBrowserFeature(),
+            childID = { it.grant },
         )
         ifLet(
             id = VoiceSlot,
@@ -180,6 +192,7 @@ internal fun SessionFeature.composedBody(): Reducer<State, Action> {
                     action is Action.SessionSheet && state.sessionSheet == null -> Reduced(state)
                     action is Action.Notepad && state.notepad == null -> Reduced(state)
                     action is Action.FolderBrowser && state.folderBrowser == null -> Reduced(state)
+                    action is Action.PhoneFolderBrowser && state.phoneFolderBrowser == null -> Reduced(state)
                     action is Action.Voice && state.voice == null -> Reduced(state)
                     else -> core.reduce(state, action)
                 }

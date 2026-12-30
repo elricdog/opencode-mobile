@@ -448,4 +448,9 @@
     <string name="settings_whatsnew_entry_remote_automations_example">Turn it on, open Automations and pause one.</string>
     <string name="settings_whatsnew_entry_catalan_and_spanish_title">Catalan and Spanish</string>
     <string name="settings_whatsnew_entry_catalan_and_spanish_summary">The app\'s strings are now complete in Catalan and Spanish; they follow your system language.</string>
+    <string name="settings_whatsnew_entry_session_files_title">Session Files</string>
+    <string name="settings_whatsnew_entry_session_files_summary">Browse files from the session’s server workspace or a folder you grant on this phone. HTML opens in an isolated preview; other files use their native viewer or an external app.</string>
+    <string name="settings_whatsnew_entry_session_files_detail_1">Server files stay authenticated and confined to the session’s project directory.</string>
+    <string name="settings_whatsnew_entry_session_files_detail_2">Phone access requires your permission, and HTML scripts and resources stay inside the sandbox.</string>
+    <string name="settings_whatsnew_entry_session_files_example">Open a session’s Files sheet, choose Server or Phone, and tap a document</string>
 </resources>

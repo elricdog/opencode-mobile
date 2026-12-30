@@ -57,6 +57,16 @@
     <string name="session_folder_select_description">Select Folder</string>
     <string name="session_folder_path_description">Path</string>
     <string name="session_folder_title">Folder</string>
+    <string name="session_files">Files</string>
+    <string name="session_files_empty_title">No Files</string>
+    <string name="session_files_server">Server</string>
+    <string name="session_files_phone">Phone</string>
+    <string name="session_files_choose_phone_folder">Choose Phone Folder…</string>
+    <string name="session_files_phone_empty_title">Choose a Phone Folder</string>
+    <string name="session_files_phone_empty_message">Grant access to a folder on this phone to browse its files.</string>
+    <string name="session_files_open_failed_title">Couldn’t Open File</string>
+    <string name="session_files_phone_unavailable_title">Folder Unavailable</string>
+    <string name="session_files_phone_unavailable_message">The folder or its permission is no longer available. Choose it again.</string>
     <string name="session_folder_select">Select</string>
     <string name="session_folder_open_failed_title">Couldn’t Open Folder</string>
     <string name="session_folder_empty_title">No Folders</string>

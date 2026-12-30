@@ -587,7 +587,7 @@ class AgentFileShareClient(
     }
 }
 
-/** Shares the file viewer's downloads (`<cache>/AgentFiles/`) and nothing else. */
+/** Shares only files explicitly opened from the viewer or staged from a user-granted SAF document. */
 class AgentFileProvider : FileProvider(R.xml.agent_file_paths) {
     companion object {
         fun authority(context: Context): String = "${context.packageName}.agentfiles"

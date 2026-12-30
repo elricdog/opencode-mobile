@@ -57,6 +57,16 @@
     <string name="session_folder_select_description">Seleccioneu la carpeta</string>
     <string name="session_folder_path_description">Camí</string>
     <string name="session_folder_title">Carpeta</string>
+    <string name="session_files">Fitxers</string>
+    <string name="session_files_empty_title">No hi ha fitxers</string>
+    <string name="session_files_server">Servidor</string>
+    <string name="session_files_phone">Telèfon</string>
+    <string name="session_files_choose_phone_folder">Tria una carpeta del telèfon…</string>
+    <string name="session_files_phone_empty_title">Tria una carpeta del telèfon</string>
+    <string name="session_files_phone_empty_message">Concedeix accés a una carpeta d’aquest telèfon per veure’n els fitxers.</string>
+    <string name="session_files_open_failed_title">No s’ha pogut obrir el fitxer</string>
+    <string name="session_files_phone_unavailable_title">Carpeta no disponible</string>
+    <string name="session_files_phone_unavailable_message">La carpeta o el seu permís ja no està disponible. Tria-la de nou.</string>
     <string name="session_folder_select">Selecciona</string>
     <string name="session_folder_open_failed_title">No s\'ha pogut obrir la carpeta</string>
     <string name="session_folder_empty_title">No hi ha carpetes</string>

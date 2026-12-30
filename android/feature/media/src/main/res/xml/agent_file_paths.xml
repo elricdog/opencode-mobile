@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- AgentFileProvider: only the file viewer's downloads (AgentFileLoader.cacheURL). -->
+<!-- Only explicitly opened files, never the phone's whole storage or app-private documents. -->
 <paths>
     <cache-path name="agent-files" path="AgentFiles/" />
+    <cache-path name="local-files" path="LocalFiles/" />
 </paths>

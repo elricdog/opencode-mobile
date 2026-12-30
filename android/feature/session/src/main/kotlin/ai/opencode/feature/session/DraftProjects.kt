@@ -1,6 +1,7 @@
 package ai.opencode.feature.session
 
 import ai.opencode.core.R as CoreR
+import ai.opencode.feature.session.SessionFeature.State
 import ai.opencode.core.ui.OpenCodeContentUnavailable
 import ai.opencode.core.ui.OpenCodeSearchField
 import ai.opencode.core.motion.transitionBlur
@@ -553,8 +554,14 @@ private fun ProjectList(
  * any folder above it.
  */
 @Composable
-fun FolderBrowserView(store: StoreOf<FolderBrowserFeature.State, FolderBrowserFeature.Action>, route: FolderBrowserFeature.Route) {
+fun FolderBrowserView(
+    store: StoreOf<FolderBrowserFeature.State, FolderBrowserFeature.Action>,
+    route: FolderBrowserFeature.Route,
+    onCancel: (() -> Unit)? = null,
+    onOpenFile: ((String) -> Unit)? = null,
+) {
     val state by store.collectState()
+    val isFiles = state.mode == FolderBrowserFeature.Mode.Files
     var filter by rememberSaveable(route) { mutableStateOf("") }
     val directory = state.directory(route)
     val listing = state.listings[route]
@@ -569,7 +576,7 @@ fun FolderBrowserView(store: StoreOf<FolderBrowserFeature.State, FolderBrowserFe
             titleMenu = {
                 if (directory != null) {
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        for (ancestor in FolderBrowserFeature.ancestors(directory).asReversed()) {
+                        for (ancestor in FolderBrowserFeature.ancestors(directory).asReversed().filter { state.allows(it) }) {
                             DropdownMenuItem(
                                 text = { Text(FolderBrowserFeature.name(ancestor)) },
                                 leadingIcon = { OpenCodeIcon(SFSymbol.Folder, contentDescription = null, size = 20.dp) },
@@ -583,17 +590,23 @@ fun FolderBrowserView(store: StoreOf<FolderBrowserFeature.State, FolderBrowserFe
                 }
             },
             leading = {
-                TextButton(onClick = { store.send(FolderBrowserFeature.Action.RoutesChanged(state.routes.dropLast(1))) }) { Text(stringResource(CoreR.string.common_back)) }
+                if (onCancel != null) {
+                    TextButton(onClick = onCancel) { Text(stringResource(CoreR.string.common_cancel)) }
+                } else {
+                    TextButton(onClick = { store.send(FolderBrowserFeature.Action.RoutesChanged(state.routes.dropLast(1))) }) { Text(stringResource(CoreR.string.common_back)) }
+                }
             },
             trailing = {
-                TextButton(
-                    onClick = { store.send(FolderBrowserFeature.Action.SelectTapped(route)) },
-                    enabled = state.canSelect(route),
-                    modifier = Modifier.semantics {
-                        contentDescription = selectFolderDescription
-                        stateDescription = directory ?: ""
-                    },
-                ) { Text(stringResource(R.string.session_folder_select), fontWeight = FontWeight.SemiBold) }
+                if (!isFiles) {
+                    TextButton(
+                        onClick = { store.send(FolderBrowserFeature.Action.SelectTapped(route)) },
+                        enabled = state.canSelect(route),
+                        modifier = Modifier.semantics {
+                            contentDescription = selectFolderDescription
+                            stateDescription = directory ?: ""
+                        },
+                    ) { Text(stringResource(R.string.session_folder_select), fontWeight = FontWeight.SemiBold) }
+                }
             },
         )
         SearchField(filter, { filter = it })
@@ -614,9 +627,10 @@ fun FolderBrowserView(store: StoreOf<FolderBrowserFeature.State, FolderBrowserFe
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 240.dp).weight(1f, fill = false)) {
             val loaded = (listing as? FolderBrowserFeature.Listing.Loaded)?.listing
-            val folders = loaded?.folders?.let { visibleFolders(it, filter) }.orEmpty()
+            val folders = loaded?.folders?.filter { if (isFiles) state.allowsDirectChild(it) else state.allows(it) }?.let { visibleFolders(it, filter) }.orEmpty()
+            val files = if (isFiles) loaded?.files?.filter(state::allowsDirectChild)?.let { visibleFolders(it, filter) }.orEmpty() else emptyList()
             LazyColumn(Modifier.fillMaxWidth(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-                items(folders, key = { it }) { folder ->
+                items(folders, key = { "folder:$it" }) { folder ->
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -633,6 +647,23 @@ fun FolderBrowserView(store: StoreOf<FolderBrowserFeature.State, FolderBrowserFe
                         OpenCodeIcon(SFSymbol.ChevronRight, contentDescription = null, size = 16.dp, tint = OpenCodeTheme.colors.tertiaryText)
                     }
                 }
+                items(files, key = { "file:$it" }) { file ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(role = Role.Button) {
+                                if (!state.allows(file)) return@clickable
+                                if (onOpenFile != null) onOpenFile(file) else store.send(FolderBrowserFeature.Action.FileTapped(file))
+                            }
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        OpenCodeIcon(SFSymbol.DocText, contentDescription = null, size = 22.dp, tint = OpenCodeTheme.colors.secondaryText)
+                        Text(FolderBrowserFeature.name(file), style = OpenCodeTextStyles.body, color = OpenCodeTheme.colors.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
             when (listing) {
                 null, FolderBrowserFeature.Listing.Loading -> Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -644,9 +675,85 @@ fun FolderBrowserView(store: StoreOf<FolderBrowserFeature.State, FolderBrowserFe
                     action = stringResource(CoreR.string.common_try_again),
                     onAction = { store.send(FolderBrowserFeature.Action.RetryTapped(route)) },
                 )
-                is FolderBrowserFeature.Listing.Loaded -> if (folders.isEmpty()) {
-                    if (filter.isEmpty()) OpenCodeContentUnavailable(SFSymbol.Folder, stringResource(R.string.session_folder_empty_title), Modifier.fillMaxSize()) else SearchUnavailable(filter)
+                is FolderBrowserFeature.Listing.Loaded -> if (folders.isEmpty() && files.isEmpty()) {
+                    if (filter.isEmpty()) {
+                        val title = if (isFiles) stringResource(R.string.session_files_empty_title) else stringResource(R.string.session_folder_empty_title)
+                        OpenCodeContentUnavailable(if (isFiles) SFSymbol.DocText else SFSymbol.Folder, title, Modifier.fillMaxSize())
+                    } else SearchUnavailable(filter)
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun FilesSheet(
+    store: StoreOf<FolderBrowserFeature.State, FolderBrowserFeature.Action>,
+    onCancel: () -> Unit,
+    onOpenFile: (String) -> Unit,
+    source: State.FilesSource = State.FilesSource.Server,
+    errorMessage: String? = null,
+    onSourceChanged: (State.FilesSource) -> Unit = {},
+    onChoosePhoneFolder: () -> Unit = {},
+    onBack: (() -> Unit)? = null,
+    phoneContent: (@Composable () -> Unit)? = null,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    OpenCodeBottomSheet(onDismissRequest = onCancel, sheetState = sheetState, modifier = Modifier.imePadding()) {
+        val state by store.collectState()
+        BackHandler {
+            when {
+                source == State.FilesSource.Server && state.routes.size > 1 ->
+                    store.send(FolderBrowserFeature.Action.RoutesChanged(state.routes.dropLast(1)))
+                source == State.FilesSource.Phone && onBack != null -> onBack()
+                else -> onCancel()
+            }
+        }
+        Column(Modifier.fillMaxWidth()) {
+            errorMessage?.let {
+                Text(
+                    it,
+                    style = OpenCodeTextStyles.footnote,
+                    color = OpenCodeTheme.colors.secondaryText,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(onClick = { onSourceChanged(State.FilesSource.Server) }) {
+                    Text(
+                        stringResource(R.string.session_files_server),
+                        fontWeight = if (source == State.FilesSource.Server) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                }
+                TextButton(onClick = { onSourceChanged(State.FilesSource.Phone) }) {
+                    Text(
+                        stringResource(R.string.session_files_phone),
+                        fontWeight = if (source == State.FilesSource.Phone) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                }
+                if (source == State.FilesSource.Phone && phoneContent == null) {
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onCancel) { Text(stringResource(CoreR.string.common_cancel)) }
+                }
+            }
+            val route = state.routes.lastOrNull() ?: FolderBrowserFeature.Route(null)
+            val phone = phoneContent
+            when {
+                source == State.FilesSource.Server ->
+                    FolderBrowserView(store, route, onCancel = onCancel, onOpenFile = onOpenFile)
+                phone != null -> phone()
+                else -> OpenCodeContentUnavailable(
+                    symbol = SFSymbol.Folder,
+                    title = stringResource(R.string.session_files_phone_empty_title),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                    description = stringResource(R.string.session_files_phone_empty_message),
+                    action = stringResource(R.string.session_files_choose_phone_folder),
+                    onAction = onChoosePhoneFolder,
+                )
             }
         }
     }
@@ -666,7 +773,7 @@ private fun folded(text: String): String = Normalizer.normalize(text, Normalizer
 private fun sessionGroupedCard(): Color = OpenCodeTheme.colors.groupedCard
 
 @Composable
-private fun SheetTitleBar(
+internal fun SheetTitleBar(
     title: String,
     leading: @Composable () -> Unit = {},
     trailing: @Composable () -> Unit = {},
@@ -695,7 +802,7 @@ private fun SheetTitleBar(
 }
 
 @Composable
-private fun SearchField(value: String, onValueChange: (String) -> Unit) {
+internal fun SearchField(value: String, onValueChange: (String) -> Unit) {
     OpenCodeSearchField(
         value = value,
         onValueChange = onValueChange,
@@ -705,7 +812,7 @@ private fun SearchField(value: String, onValueChange: (String) -> Unit) {
 }
 
 @Composable
-private fun SearchUnavailable(text: String) {
+internal fun SearchUnavailable(text: String) {
     OpenCodeContentUnavailable(
         SFSymbol.Magnifyingglass,
         stringResource(R.string.session_folder_search_empty_title, text),

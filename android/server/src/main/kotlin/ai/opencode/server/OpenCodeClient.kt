@@ -45,6 +45,8 @@ import ai.opencode.server.live.requestIntegrations
 import ai.opencode.server.live.requestInterrupt
 import ai.opencode.server.live.requestIsSessionActive
 import ai.opencode.server.live.requestListDirectory
+import ai.opencode.server.live.requestListDirectoryScoped
+import ai.opencode.server.live.requestFileBytes
 import ai.opencode.server.live.requestMCPAppResource
 import ai.opencode.server.live.requestMarkdownImage
 import ai.opencode.server.live.requestMentionSessions
@@ -377,6 +379,12 @@ data class OpenCodeClient(
     val stressTestGet: suspend (server: OpenCodeServer, id: String) -> StressTestRun,
     val stressTestCancel: suspend (server: OpenCodeServer, id: String) -> Unit,
     val stressTestHistory: suspend (server: OpenCodeServer) -> List<StressTestRun>,
+    /** Lists files and folders inside one session location without changing the project picker's API. */
+    val listDirectoryScoped: suspend (server: OpenCodeServer, directory: String, path: String?) -> OpenCodeDirectoryListing =
+        { _, _, _ -> error("listDirectoryScoped is not stubbed") },
+    /** One workspace file below [directory], through the authenticated confined reader. */
+    val readFileBytes: suspend (server: OpenCodeServer, directory: String, relativePath: String) -> ByteArray =
+        { _, _, _ -> error("readFileBytes is not stubbed") },
 ) {
     companion object Key : DependencyKey<OpenCodeClient> {
         /** The cache key [cachedMarkdownImage] takes for a Markdown image on `server`. */
@@ -497,6 +505,8 @@ data class OpenCodeClient(
             stressTestGet = ::requestStressTestGet,
             stressTestCancel = ::requestStressTestCancel,
             stressTestHistory = ::requestStressTestHistory,
+            listDirectoryScoped = ::requestListDirectoryScoped,
+            readFileBytes = ::requestFileBytes,
         )
 
         /**

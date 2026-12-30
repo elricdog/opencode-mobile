@@ -414,6 +414,91 @@ class WireRequestTests {
     }
 
     @Test
+    fun scopedDirectoryListUsesTheSessionLocationAndReturnsFiles() = runTest {
+        val fixture = WireFixture {
+            Reply.Json(
+                200,
+                """{"location":{"directory":"/work/proj"},"data":[{"path":"src/nested/","type":"directory"},{"path":"src/README.md","type":"file"},{"path":"../secret.txt","type":"file"},{"path":"../outside/","type":"directory"},{"path":"./","type":"directory"}]}""",
+            )
+        }
+        withFixture(fixture) {
+            val listing = OpenCodeClient.liveValue.listDirectoryScoped(fixture.server, "/work/proj", "src")
+            assertEquals(listOf("location[directory]" to "/work/proj", "path" to "src"), fixture.requests.single().queryItems)
+            assertEquals(listOf("/work/proj/src/nested"), listing.folders.map { it.replace('\\', '/') })
+            assertEquals(listOf("/work/proj/src/README.md"), listing.files.map { it.replace('\\', '/') })
+        }
+    }
+
+    @Test
+    fun scopedDirectoryListRejectsPathsOutsideTheLocation() = runTest {
+        val fixture = WireFixture { error("An invalid path must not be requested") }
+        withFixture(fixture) {
+            expectClientError {
+                OpenCodeClient.liveValue.listDirectoryScoped(fixture.server, "/work/proj", "../secret")
+            }
+            assertTrue(fixture.requests.isEmpty())
+        }
+    }
+
+    @Test
+    fun scopedDirectoryListSendsACanonicalRelativePath() = runTest {
+        val fixture = WireFixture {
+            Reply.Json(200, """{"location":{"directory":"C:/work/proj"},"data":[]}""")
+        }
+        withFixture(fixture) {
+            val listing = OpenCodeClient.liveValue.listDirectoryScoped(
+                fixture.server,
+                "C:\\work\\proj",
+                "C:/work/proj/src",
+            )
+            assertEquals(
+                listOf("location[directory]" to "C:\\work\\proj", "path" to "src"),
+                fixture.requests.single().queryItems,
+            )
+            assertEquals("C:/work/proj/src", listing.directory.replace('\\', '/'))
+        }
+    }
+
+    @Test
+    fun scopedDirectoryListRejectsAmbiguousWindowsPaths() = runTest {
+        val fixture = WireFixture { error("An ambiguous path must not be requested") }
+        withFixture(fixture) {
+            for (path in listOf("C:..\\secret", "\\\\server\\share\\secret", "//server/share/secret")) {
+                expectClientError {
+                    OpenCodeClient.liveValue.listDirectoryScoped(fixture.server, "C:\\work\\proj", path)
+                }
+            }
+            assertTrue(fixture.requests.isEmpty())
+        }
+    }
+
+    @Test
+    fun workspaceFileReadUsesTheConfinedReaderAndReturnsBytes() = runTest {
+        val fixture = WireFixture {
+            Reply.Json(200, "<html><script src=\"app.js\"></script></html>", mapOf("Content-Type" to "text/html"))
+        }
+        withFixture(fixture) {
+            val bytes = OpenCodeClient.liveValue.readFileBytes(fixture.server, "/work/proj", "index.html")
+            assertEquals("<html><script src=\"app.js\"></script></html>", bytes.decodeToString())
+            val request = fixture.requests.single()
+            assertEquals("/api/fs/read/index.html", request.path)
+            assertEquals(listOf("location[directory]" to "/work/proj"), request.queryItems)
+            assertEquals("Basic dXNlcjpzZWNyZXQ=", request.header("Authorization"))
+        }
+    }
+
+    @Test
+    fun workspaceFileReadRejectsPathsOutsideTheLocation() = runTest {
+        val fixture = WireFixture { error("An invalid path must not be requested") }
+        withFixture(fixture) {
+            expectClientError {
+                OpenCodeClient.liveValue.readFileBytes(fixture.server, "/work/proj", "../secret.txt")
+            }
+            assertTrue(fixture.requests.isEmpty())
+        }
+    }
+
+    @Test
     fun imageRequestReadsProjectFilesThroughTheServer() {
         val server = OpenCodeServer(url = "https://host.example:4096", username = "u", password = "p")
         val file = server.imageRequest("/work/proj/shots/a b/ü 100%.png", "/work/proj")

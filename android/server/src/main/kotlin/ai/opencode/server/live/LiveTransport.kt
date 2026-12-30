@@ -259,6 +259,7 @@ internal suspend fun perform(
     isConnectionProbe: Boolean = false,
     server: OpenCodeServer,
     pathIsEncoded: Boolean = false,
+    maxBytes: Long = MAX_RESPONSE_BYTES,
 ): MeasuredResponse {
     val url = requestEndpoint(server, path, query, pathIsEncoded) ?: throw OpenCodeClientError(localized(R.string.server_error_invalid_url))
     val contact = server.persistenceID
@@ -285,7 +286,7 @@ internal suspend fun perform(
             try {
                 performOnce(
                     targetURL, path, method, body, timeout, followsRedirects, longPoll, isConnectionProbe,
-                    interruptibleSince = if (interruptible) epoch else null, server = target,
+                    interruptibleSince = if (interruptible) epoch else null, server = target, maxBytes = maxBytes,
                 )
             } catch (error: OpenCodeClientError) {
                 // The address in use didn't answer: the next attempt races again.
@@ -325,6 +326,7 @@ private suspend fun performOnce(
     isConnectionProbe: Boolean,
     interruptibleSince: ServerLinkEpoch?,
     server: OpenCodeServer,
+    maxBytes: Long,
 ): MeasuredResponse {
     val requestID = UUID.randomUUID().toString().uppercase()
     val correlation = NetworkRetry.correlation.current() ?: NetworkRetry.Correlation()
@@ -344,7 +346,7 @@ private suspend fun performOnce(
     val response = try {
         val send: suspend () -> RawResponse = {
             val client = (if (longPoll) transport.longPoll else transport.request).withTimeout(timeout, followsRedirects)
-            client.newCall(builder.build()).awaitResponse()
+            client.newCall(builder.build()).awaitResponse(maxBytes = maxBytes)
         }
         if (interruptibleSince != null) untilLinkChanges(interruptibleSince, server, link, send) else send()
     } catch (changed: LinkChanged) {

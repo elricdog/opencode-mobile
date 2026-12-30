@@ -5,6 +5,7 @@ import ai.opencode.feature.composer.modelpicker.ModelPickerState
 import ai.opencode.feature.composer.RequestDockFeature
 import ai.opencode.feature.composer.DraftState
 import ai.opencode.core.haptics.Haptic
+import ai.opencode.core.strings.localized
 import ai.opencode.core.store.Effect
 import ai.opencode.core.store.Reduced
 import ai.opencode.core.store.cancellable
@@ -118,6 +119,76 @@ internal fun SessionFeature.reduceModelsAndFamily(state: State, action: Action):
     }
 
     Action.ProjectButtonTapped -> Reduced(if (state.canChooseProject) state.openProjectPicker() else state)
+
+    Action.FilesTapped -> {
+        val opened = state.openFilesPicker()
+        if (opened == null) Reduced(state) else Reduced(
+            opened.copy(filesGeneration = state.filesGeneration + 1),
+            cancelFileOperations(),
+        )
+    }
+
+    Action.FilesOperationStarted -> Reduced(
+        state.copy(filesGeneration = state.filesGeneration + 1),
+        cancelFileOperations(),
+    )
+
+    is Action.FilesSourceChanged -> {
+        val next = state.copy(
+            filesSource = action.source,
+            filesError = null,
+            filesGeneration = state.filesGeneration + 1,
+        )
+        val updated = when (action.source) {
+            State.FilesSource.Server -> {
+                val withServer = next.copy(phoneFolderBrowser = null)
+                if (withServer.activePicker == State.ActivePicker.files && withServer.folderBrowser == null) {
+                    withServer.openFilesPicker() ?: withServer
+                } else withServer
+            }
+            State.FilesSource.Phone -> {
+                val grant = next.phoneFolderGrant
+                val browser = when {
+                    next.activePicker != State.ActivePicker.files || grant == null -> null
+                    next.phoneFolderBrowser?.grant == grant -> next.phoneFolderBrowser
+                    else -> PhoneFolderBrowserFeature.State(grant)
+                }
+                val withPhone = next.copy(phoneFolderBrowser = browser)
+                if (withPhone.activePicker == State.ActivePicker.files && withPhone.folderBrowser == null) {
+                    withPhone.openPhoneFilesPicker() ?: withPhone
+                } else withPhone
+            }
+        }
+        Reduced(updated, cancelFileOperations())
+    }
+
+    is Action.FilesError -> {
+        if (!state.isCurrentFileOperation(action.identity, action.operation) || state.activePicker != State.ActivePicker.files) {
+            Reduced(state)
+        } else {
+            Reduced(state.copy(filesError = action.message ?: localized(R.string.session_files_open_failed_title)))
+        }
+    }
+
+    is Action.PhoneFolderGrantReady -> {
+        val key = state.phoneFolderGrantKey
+        if (!state.isCurrentFileOperation(action.identity, action.operation) || key == null ||
+            state.activePicker != State.ActivePicker.files
+        ) {
+            Reduced(state)
+        } else {
+            state.phoneFolderGrants.update { grants -> grants + (key to action.grant) }
+            Reduced(
+                state.copy(
+                    filesGeneration = state.filesGeneration + 1,
+                    filesSource = State.FilesSource.Phone,
+                    filesError = null,
+                    phoneFolderBrowser = PhoneFolderBrowserFeature.State(action.grant),
+                ),
+                cancelFileOperations(),
+            )
+        }
+    }
 
     // Only the picker's own choice; a system action opening a draft is quiet.
     is Action.ProjectPicked -> pickProject(action.project, byHand = state.activePicker == State.ActivePicker.project, state)
@@ -310,7 +381,20 @@ private fun SessionFeature.sessionSheetDelegate(delegate: SessionSheetFeature.De
 private fun SessionFeature.familyPicked(id: String, state: State): Reduced<State, Action> {
     val current = state.session
     val selected = state.familySessions.firstOrNull { it.id == id }
-    if (current == null || selected == null || selected.id == current.id) return Reduced(state.copy(activePicker = null))
+    val filesActive = state.filesInvolved
+    if (current == null || selected == null || selected.id == current.id) {
+        return Reduced(
+            state.copy(
+                activePicker = null,
+                folderBrowser = null,
+                phoneFolderBrowser = null,
+                filesError = null,
+                filesSource = State.FilesSource.Server,
+                filesGeneration = if (filesActive) state.filesGeneration + 1 else state.filesGeneration,
+            ),
+            if (filesActive) cancelFileOperations() else Effect.none(),
+        )
+    }
     // Read the target first: caching the outgoing transcript may evict it.
     val selectedItems = state.familyTranscriptCache[selected.id]
     // What one session's reader saw says nothing about another's.
@@ -395,6 +479,11 @@ private fun SessionFeature.familyPicked(id: String, state: State): Reduced<State
         autoBackgroundClaims = emptyMap(),
         loadError = null,
         activePicker = null,
+        folderBrowser = null,
+        phoneFolderBrowser = null,
+        filesError = null,
+        filesSource = State.FilesSource.Server,
+        filesGeneration = if (filesActive) state.filesGeneration + 1 else state.filesGeneration,
         visibleLimit = SessionFeature.baseVisibleLimit,
         browsingWindowStartID = null,
         pendingPromptRevealID = null,
@@ -419,6 +508,7 @@ private fun SessionFeature.familyPicked(id: String, state: State): Reduced<State
     val shells = refreshShells(requests.state.copy(jobs = emptyMap(), stoppingIDs = emptySet()))
     val jobs = refreshJobs(shells.state)
     val watchdog = watchdog(jobs.state)
+    val fileCancellation = if (filesActive) cancelFileOperations() else Effect.none()
     return Reduced(
         watchdog.state,
         Effect.merge(
@@ -439,6 +529,7 @@ private fun SessionFeature.familyPicked(id: String, state: State): Reduced<State
             // Clearing sessionSheet above cancels its auto-rename failure through ifLet teardown.
             endedCall,
             closesPage.effect,
+            fileCancellation,
             abandon.effect,
             Effect.send(Action.RefreshRequested(RefreshReason.Open)),
             requests.effect,

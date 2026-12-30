@@ -31,5 +31,10 @@ class NewSessionDraftTests {
         val home = directoryListing(location = "/Users/kit", path = null, entries = listOf("code/" to "directory", "Desktop/" to "directory"))
         assertEquals("/Users/kit", home.directory)
         assertEquals(listOf("/Users/kit/code", "/Users/kit/Desktop"), home.folders)
+        val withFiles = directoryListing(
+            location = "/Users/kit", path = null,
+            entries = listOf("README.md" to "file", "src/" to "directory"),
+        )
+        assertEquals(listOf("/Users/kit/README.md"), withFiles.files.map { it.replace('\\', '/') })
     }
 }

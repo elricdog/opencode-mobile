@@ -1,6 +1,7 @@
 package ai.opencode.core.sharing
 
 import ai.opencode.core.R
+import ai.opencode.core.files.PhoneFolderGrant
 import ai.opencode.core.strings.localized
 import androidx.annotation.StringRes
 import java.time.Instant
@@ -105,6 +106,13 @@ object SharedKeys {
 
     /** Phone-local, server-scoped (`serverID|sessionID`) like pins: hidden sessions leave the drawer's list but still turn up in search. */
     val hiddenSessionKeys = SharedKey.fileStorage<Set<String>>(FileDirectory.Documents, "hidden-sessions.json", emptySet())
+
+    /** User-granted phone folders, keyed by server and session; never server workspace paths. */
+    val phoneFolderGrants = SharedKey.fileStorage<Map<String, PhoneFolderGrant>>(
+        FileDirectory.Documents,
+        "phone-folder-grants.json",
+        emptyMap(),
+    )
 
     val initializedInboxServerIDs =
         SharedKey.fileStorage<Set<String>>(FileDirectory.Documents, "initialized-inbox-servers.json", emptySet())

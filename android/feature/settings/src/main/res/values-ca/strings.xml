@@ -443,4 +443,9 @@
     <string name="settings_whatsnew_entry_remote_automations_example">Activa-la, obre Automatitzacions i ne\'n pausa una.</string>
     <string name="settings_whatsnew_entry_catalan_and_spanish_title">Català i espanyol</string>
     <string name="settings_whatsnew_entry_catalan_and_spanish_summary">Les cadenes de l\'app ara són completes en català i espanyol; segueixen l\'idioma del sistema.</string>
+    <string name="settings_whatsnew_entry_session_files_title">Fitxers de la sessió</string>
+    <string name="settings_whatsnew_entry_session_files_summary">Explora els fitxers del projecte del servidor o d’una carpeta que concedeixis en aquest telèfon. L’HTML s’obre en una vista prèvia aïllada; la resta de fitxers s’obre amb el visor natiu o una aplicació externa.</string>
+    <string name="settings_whatsnew_entry_session_files_detail_1">Els fitxers del servidor mantenen l’autenticació i es limiten al directori del projecte de la sessió.</string>
+    <string name="settings_whatsnew_entry_session_files_detail_2">L’accés al telèfon requereix el teu permís, i els scripts i recursos HTML es mantenen dins de l’entorn aïllat.</string>
+    <string name="settings_whatsnew_entry_session_files_example">Obre el full Fitxers d’una sessió, tria Servidor o Telèfon i toca un document</string>
 </resources>

@@ -57,6 +57,16 @@
     <string name="session_folder_select_description">Seleccionar carpeta</string>
     <string name="session_folder_path_description">Ruta</string>
     <string name="session_folder_title">Carpeta</string>
+    <string name="session_files">Archivos</string>
+    <string name="session_files_empty_title">No hay archivos</string>
+    <string name="session_files_server">Servidor</string>
+    <string name="session_files_phone">Teléfono</string>
+    <string name="session_files_choose_phone_folder">Elegir carpeta del teléfono…</string>
+    <string name="session_files_phone_empty_title">Elegir una carpeta del teléfono</string>
+    <string name="session_files_phone_empty_message">Concede acceso a una carpeta de este teléfono para ver sus archivos.</string>
+    <string name="session_files_open_failed_title">No se pudo abrir el archivo</string>
+    <string name="session_files_phone_unavailable_title">Carpeta no disponible</string>
+    <string name="session_files_phone_unavailable_message">La carpeta o su permiso ya no están disponibles. Elígela de nuevo.</string>
     <string name="session_folder_select">Seleccionar</string>
     <string name="session_folder_open_failed_title">No se pudo abrir la carpeta</string>
     <string name="session_folder_empty_title">No hay carpetas</string>

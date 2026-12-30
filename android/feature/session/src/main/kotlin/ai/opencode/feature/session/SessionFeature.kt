@@ -24,11 +24,14 @@ import ai.opencode.core.store.Reducer
 import ai.opencode.core.store.scope
 import ai.opencode.feature.media.AgentFileChecks
 import ai.opencode.feature.media.BrowserFeature
+import ai.opencode.feature.media.WorkspaceHtmlDocument
+import ai.opencode.feature.media.WorkspaceResourceSource
 import ai.opencode.feature.composer.ComposerAttachmentsFeature
 import ai.opencode.feature.composer.ComposerAutocompleteAction
 import ai.opencode.feature.composer.ComposerAutocompleteState
 import ai.opencode.feature.composer.ComposerPersistence
 import ai.opencode.core.files.ComposerStagedFile
+import ai.opencode.core.files.PhoneFolderGrant
 import ai.opencode.feature.composer.DictationClient
 import ai.opencode.feature.composer.DictationFeature
 import ai.opencode.core.experiments.key
@@ -37,6 +40,7 @@ import ai.opencode.core.sharing.ExperimentalFeatures
 import ai.opencode.feature.media.LinkMenuAction
 import ai.opencode.feature.media.LinkProbe
 import ai.opencode.server.model.ModelVisibility
+import android.content.Intent
 import ai.opencode.feature.transcript.list.NewMessagesMark
 import ai.opencode.feature.media.OpenURLClient
 import ai.opencode.feature.media.PageReaderClient
@@ -301,6 +305,9 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         val catchUpFamilyDrafts: Map<String, DraftState> = emptyMap(),
         /** Mutually exclusive sheets. */
         val activePicker: ActivePicker? = null,
+        val filesSource: FilesSource = FilesSource.Server,
+        val filesError: String? = null,
+        val filesGeneration: Long = 0,
         /** Edit's undo is on its way (`stageRevert`). */
         val isUndoingLastMessage: Boolean = false,
         /** A voice call that starts on this session and can retarget across sessions (`@Presents`). */
@@ -321,6 +328,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         /** What the session IDs linked in this transcript name. */
         val sessionLinks: Map<String, SessionLinkTarget> = emptyMap(),
         val favoriteModelIDs: Shared<Set<String>> = shared(SharedKeys.favoriteModelIDs),
+        val phoneFolderGrants: Shared<Map<String, PhoneFolderGrant>> = shared(SharedKeys.phoneFolderGrants),
         val modelVisibilityByServer: Shared<Map<String, ModelVisibility>> = shared(ModelVisibility.modelVisibilityByServer),
         val hideModelsExperiment: Shared<Boolean> = shared(ExperimentalFeature.hideModels.key),
         val recentModelIDs: Shared<List<String>> = shared(SharedKeys.recentModelIDs),
@@ -355,6 +363,8 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         val sessionMediaNothingNew: Boolean = false,
         /** The server's folders, browsed from the Project sheet (`@Presents`). */
         val folderBrowser: FolderBrowserFeature.State? = null,
+        /** A user-granted phone folder, browsed independently of the server workspace. */
+        val phoneFolderBrowser: PhoneFolderBrowserFeature.State? = null,
         /** What the latest reply filled; null when unknown or nothing fills it. */
         val contextUsage: OpenCodeContextUsage? = null,
         /** A step ended since the last context read, so the next refresh reads it. */
@@ -458,10 +468,12 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data class BrowserPeek(val text: String?)
 
         enum class ActivePicker(val rawValue: String) {
-            model("model"), project("project"), requests("requests"), session("session"), notepad("notepad");
+            model("model"), project("project"), requests("requests"), session("session"), notepad("notepad"), files("files");
 
             val id: String get() = rawValue
         }
+
+        enum class FilesSource { Server, Phone }
 
         data class TaskIdentity(val serverID: String, val visit: Int, val sessionID: String?)
 
@@ -710,6 +722,37 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data class AgentsResponse(val result: Result<List<OpenCodeAutocompleteAgent>>) : Action
         data class AgentPicked(val agent: String) : Action
         data object ProjectButtonTapped : Action
+        data object FilesTapped : Action
+        data object FilesOperationStarted : Action
+        data class FilesSourceChanged(val source: State.FilesSource) : Action
+        data class PhoneFolderPicked(
+            val resultCode: Int,
+            val data: Intent?,
+            val identity: State.TaskIdentity,
+            val operation: Long,
+        ) : Action
+        data class PhoneFolderGrantReady(
+            val grant: PhoneFolderGrant,
+            val identity: State.TaskIdentity,
+            val operation: Long,
+        ) : Action
+        data class OpenWorkspaceFile(
+            val source: WorkspaceResourceSource,
+            val path: String,
+            val title: String,
+            val identity: State.TaskIdentity,
+            val operation: Long,
+        ) : Action
+        data class WorkspaceFileReady(
+            val document: WorkspaceHtmlDocument,
+            val identity: State.TaskIdentity,
+            val operation: Long,
+        ) : Action
+        data class FilesError(
+            val identity: State.TaskIdentity,
+            val operation: Long,
+            val message: String? = null,
+        ) : Action
         /** The Project sheet finished sliding away. */
         data object ProjectPickerDismissed : Action
         data class ProjectPicked(val project: OpenCodeProject) : Action
@@ -866,6 +909,18 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data object NotepadTapped : Action
         data class Notepad(val action: NotepadFeature.Action) : Action
         data class FolderBrowser(val action: PresentationAction<FolderBrowserFeature.Action>) : Action
+        data class PhoneFolderBrowser(val action: PresentationAction<PhoneFolderBrowserFeature.Action>) : Action
+        data class PhoneFileTapped(
+            val grant: PhoneFolderGrant,
+            val entry: PhoneFileEntry,
+            val identity: State.TaskIdentity,
+            val operation: Long,
+        ) : Action
+        data class PhoneFileStaged(
+            val file: ComposerStagedFile,
+            val identity: State.TaskIdentity,
+            val operation: Long,
+        ) : Action
         data class Autocomplete(val action: ComposerAutocompleteAction) : Action
         data class Delegate(val delegate: SessionFeature.Delegate) : Action
 
@@ -1069,6 +1124,9 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data object WindowReset : CancelID
         data object PromptIndex : CancelID
         data object ReadAloud : CancelID
+        data object WorkspaceFile : CancelID
+        data object PhoneFolder : CancelID
+        data object PhoneFile : CancelID
     }
 
     companion object {
