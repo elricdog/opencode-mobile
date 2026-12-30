@@ -2,8 +2,12 @@ package ai.opencode.feature.session
 
 import ai.opencode.core.R as CoreR
 import ai.opencode.feature.session.SessionFeature.State
+import ai.opencode.core.ui.OpenCodeAlertDialog
 import ai.opencode.core.ui.OpenCodeContentUnavailable
+import ai.opencode.core.ui.OpenCodePrimaryButton
+import ai.opencode.core.ui.OpenCodeSecondaryButton
 import ai.opencode.core.ui.OpenCodeSearchField
+import ai.opencode.core.ui.OpenCodeTextField
 import ai.opencode.core.motion.transitionBlur
 
 import ai.opencode.core.motion.Motion
@@ -50,7 +54,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -71,6 +79,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
@@ -83,10 +93,13 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.Normalizer
@@ -437,6 +450,7 @@ fun ProjectPickerSheet(
     onProjectPicked: (OpenCodeProject) -> Unit,
     onCancel: () -> Unit,
     folderBrowser: StoreOf<FolderBrowserFeature.State, FolderBrowserFeature.Action>?,
+    onNewProject: () -> Unit,
 ) {
     // Half of it there showed only the title, the search and a row under the gesture bar.
     val compactHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < 480.dp
@@ -462,7 +476,7 @@ fun ProjectPickerSheet(
         ) { stack ->
             val route = stack.lastOrNull()
             if (route == null || folderBrowser == null) {
-                ProjectList(projects, draftProject, projectFilter, onProjectFilterChange, onProjectPicked, onCancel, folderBrowser)
+                ProjectList(projects, draftProject, projectFilter, onProjectFilterChange, onProjectPicked, onCancel, folderBrowser, onNewProject)
             } else {
                 // A climb replaces the folder in place: a fresh view loads it and clears the search.
                 FolderBrowserView(folderBrowser, route)
@@ -480,6 +494,7 @@ private fun ProjectList(
     onProjectPicked: (OpenCodeProject) -> Unit,
     onCancel: () -> Unit,
     folderBrowser: StoreOf<FolderBrowserFeature.State, FolderBrowserFeature.Action>?,
+    onNewProject: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
         SheetTitleBar(
@@ -515,6 +530,29 @@ private fun ProjectList(
                         Spacer(Modifier.size(ProjectPickerTunables.sectionGap))
                     }
                 }
+                item(key = "new-project") {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .background(sessionGroupedCard(), RoundedCornerShape(12.dp))
+                            .clickable(role = Role.Button) { onNewProject() }
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = ProjectPickerTunables.rowInset, vertical = ProjectPickerTunables.rowPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(R.string.session_new_project_new),
+                            style = OpenCodeTextStyles.body,
+                            color = OpenCodeTheme.colors.accent,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(Modifier.width(ProjectPickerTunables.accessoryWidth), contentAlignment = Alignment.Center) {
+                            OpenCodeIcon(SFSymbol.Plus, contentDescription = null, size = 20.dp, tint = OpenCodeTheme.colors.accent)
+                        }
+                    }
+                    Spacer(Modifier.size(ProjectPickerTunables.sectionGap))
+                }
                 items(projects, key = { it.id + "|" + it.directory }) { project ->
                     val chosen = isChosen(project, draftProject)
                     val selectedDescription = stringResource(R.string.session_project_selected_description)
@@ -543,10 +581,102 @@ private fun ProjectList(
                         }
                     }
                 }
+                if (projectFilter.isNotEmpty() && projects.isEmpty()) {
+                    item(key = "search-empty") {
+                        SearchUnavailable(projectFilter, Modifier.fillMaxWidth().padding(vertical = 24.dp))
+                    }
+                }
             }
-            if (projectFilter.isNotEmpty() && projects.isEmpty()) SearchUnavailable(projectFilter)
         }
     }
+}
+
+/** Creates a folder on the paired computer and selects it as the draft's project. */
+@Composable
+internal fun NewProjectDialog(store: StoreOf<State, SessionFeature.Action>) {
+    val state by store.collectState()
+    var name by rememberSaveable { mutableStateOf("") }
+    var parent by rememberSaveable { mutableStateOf(state.effectiveDirectory.orEmpty()) }
+    val nameFocus = remember { FocusRequester() }
+    val parentFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { nameFocus.requestFocus() }
+    val dismiss = { store.send(SessionFeature.Action.Binding(BindingAction.ActivePicker(null))) }
+    fun create() {
+        if (!state.newProjectInFlight) store.send(SessionFeature.Action.NewProjectRequested(name, parent))
+    }
+
+    OpenCodeAlertDialog(
+        onDismissRequest = dismiss,
+        modifier = Modifier.imePadding(),
+        title = { Text(stringResource(R.string.session_new_project_title)) },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OpenCodeTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = stringResource(R.string.session_new_project_name),
+                    singleLine = true,
+                    enabled = !state.newProjectInFlight,
+                    modifier = Modifier.fillMaxWidth().focusRequester(nameFocus),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { parentFocus.requestFocus() }),
+                )
+                OpenCodeTextField(
+                    value = parent,
+                    onValueChange = { parent = it },
+                    label = stringResource(R.string.session_new_project_parent),
+                    singleLine = true,
+                    enabled = !state.newProjectInFlight,
+                    modifier = Modifier.fillMaxWidth().focusRequester(parentFocus),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { create() }),
+                )
+                if (state.newProjectInFlight) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = OpenCodeTheme.colors.accent,
+                        )
+                        Text(
+                            stringResource(R.string.session_new_project_creating),
+                            style = OpenCodeTextStyles.footnote,
+                            color = OpenCodeTheme.colors.secondaryText,
+                        )
+                    }
+                }
+                state.newProjectError?.let { error ->
+                    Text(
+                        error,
+                        style = OpenCodeTextStyles.footnote,
+                        color = OpenCodeTheme.colors.destructive,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OpenCodeSecondaryButton(
+                    text = stringResource(CoreR.string.common_cancel),
+                    onClick = dismiss,
+                    modifier = Modifier.weight(1f),
+                )
+                OpenCodePrimaryButton(
+                    text = stringResource(R.string.session_new_project_create),
+                    onClick = { create() },
+                    enabled = !state.newProjectInFlight,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        },
+    )
 }
 
 /**
@@ -679,7 +809,7 @@ fun FolderBrowserView(
                     if (filter.isEmpty()) {
                         val title = if (isFiles) stringResource(R.string.session_files_empty_title) else stringResource(R.string.session_folder_empty_title)
                         OpenCodeContentUnavailable(if (isFiles) SFSymbol.DocText else SFSymbol.Folder, title, Modifier.fillMaxSize())
-                    } else SearchUnavailable(filter)
+                    } else SearchUnavailable(filter, Modifier.fillMaxSize())
                 }
             }
         }
@@ -812,11 +942,11 @@ internal fun SearchField(value: String, onValueChange: (String) -> Unit) {
 }
 
 @Composable
-internal fun SearchUnavailable(text: String) {
+internal fun SearchUnavailable(text: String, modifier: Modifier = Modifier) {
     OpenCodeContentUnavailable(
         SFSymbol.Magnifyingglass,
         stringResource(R.string.session_folder_search_empty_title, text),
-        Modifier.fillMaxSize(),
+        modifier,
         description = stringResource(R.string.session_folder_search_empty_message),
     )
 }

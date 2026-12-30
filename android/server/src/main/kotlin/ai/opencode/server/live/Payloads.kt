@@ -299,6 +299,32 @@ internal data class TimePayload(
 internal data class LocationPayload(val directory: String)
 
 @Serializable
+internal data class LocationInfoPayload(
+    val directory: String,
+    val project: LocationProjectPayload,
+) {
+    fun toProject(): OpenCodeProject {
+        val root = OpenCodeProject(
+            id = project.id,
+            name = ProjectMark.folderName(project.canonical).ifEmpty { project.canonical },
+            directory = project.canonical,
+        )
+        // Only the canonical checkout keeps the server's project ID. Another worktree and every
+        // subdirectory need their own folder identity instead of inheriting its ancestor's ID.
+        return OpenCodeProject.folder(directory, listOf(root)).copy(
+            name = ProjectMark.folderName(directory).ifEmpty { directory },
+        )
+    }
+}
+
+@Serializable
+internal data class LocationProjectPayload(
+    val id: String,
+    val directory: String,
+    val canonical: String,
+)
+
+@Serializable
 internal data class ActiveSessionPayload(val type: String)
 
 @Serializable
@@ -740,6 +766,9 @@ internal data class OAuthStatusPayload(val status: String, val message: String? 
 
 @Serializable
 internal data class WrittenFilePayload(val path: String)
+
+@Serializable
+internal data class DirectoryPayload(val path: String)
 
 @Serializable
 internal data class DirectoryListingPayload(val location: Location, val data: List<Entry>) {

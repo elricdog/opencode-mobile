@@ -53,6 +53,16 @@
     <string name="session_project_all_projects">Todos los proyectos</string>
     <string name="session_project_selected_description">Seleccionada</string>
     <string name="session_project_picker_title">Proyecto</string>
+    <string name="session_new_project_new">Proyecto nuevo…</string>
+    <string name="session_new_project_title">Proyecto nuevo</string>
+    <string name="session_new_project_name">Nombre</string>
+    <string name="session_new_project_parent">Carpeta principal</string>
+    <string name="session_new_project_create">Crear</string>
+    <string name="session_new_project_creating">Creando…</string>
+    <string name="session_new_project_name_required">Introduce un nombre de carpeta.</string>
+    <string name="session_new_project_invalid_name">Usa un solo nombre de carpeta sin barras.</string>
+    <string name="session_new_project_path_required">Introduce la ruta de la carpeta principal.</string>
+    <string name="session_new_project_create_failed">No se pudo crear el proyecto</string>
     <!-- Folder browser -->
     <string name="session_folder_select_description">Seleccionar carpeta</string>
     <string name="session_folder_path_description">Ruta</string>

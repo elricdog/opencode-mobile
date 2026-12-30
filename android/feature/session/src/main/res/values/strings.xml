@@ -53,6 +53,16 @@
     <string name="session_project_all_projects">All Projects</string>
     <string name="session_project_selected_description">Selected</string>
     <string name="session_project_picker_title">Project</string>
+    <string name="session_new_project_new">New Project…</string>
+    <string name="session_new_project_title">New Project</string>
+    <string name="session_new_project_name">Name</string>
+    <string name="session_new_project_parent">Parent Folder</string>
+    <string name="session_new_project_create">Create</string>
+    <string name="session_new_project_creating">Creating…</string>
+    <string name="session_new_project_name_required">Enter a folder name.</string>
+    <string name="session_new_project_invalid_name">Use one folder name without slashes.</string>
+    <string name="session_new_project_path_required">Enter a parent folder path.</string>
+    <string name="session_new_project_create_failed">Couldn’t Create Project</string>
     <!-- Folder browser -->
     <string name="session_folder_select_description">Select Folder</string>
     <string name="session_folder_path_description">Path</string>

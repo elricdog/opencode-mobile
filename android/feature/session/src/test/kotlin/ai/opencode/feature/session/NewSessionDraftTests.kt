@@ -32,6 +32,7 @@ import ai.opencode.server.model.OpenCodeDirectoryListing
 import ai.opencode.server.model.OpenCodeOutgoingAttachment
 import ai.opencode.server.model.OpenCodePendingRequests
 import ai.opencode.server.model.OpenCodeProject
+import ai.opencode.server.model.OpenCodeProjectIcon
 import ai.opencode.server.model.OpenCodeSession
 import ai.opencode.server.model.OpenCodeTranscriptItem
 import android.app.Activity
@@ -466,6 +467,258 @@ class NewSessionDraftTests {
             )
         }
         store.finish()
+    }
+
+    // endregion
+
+    // region New project
+
+    @Test fun newProjectValidatesNameAndParentBeforeCallingTheServer() = draftTest { h ->
+        val calls = LockIsolated(0)
+        val store = h.store(h.draft().copy(activePicker = State.ActivePicker.newProject)) {
+            noSends()
+            this[OpenCodeClient] = this[OpenCodeClient].copy(
+                createDirectory = { _, _, _, _ ->
+                    calls.increment()
+                    "/unused"
+                },
+            )
+        }
+        store.exhaustive = false
+        store.send(Action.NewProjectRequested(" ", "/srv"))
+        assertEquals("Enter a folder name.", store.state.newProjectError)
+        store.send(Action.NewProjectRequested("a/b", "/srv"))
+        assertEquals("Use one folder name without slashes.", store.state.newProjectError)
+        store.send(Action.NewProjectRequested("valid", " "))
+        assertEquals("Enter a parent folder path.", store.state.newProjectError)
+        assertEquals(0, calls.value)
+        assertEquals(projects[0], store.state.draftProject)
+        store.finish()
+    }
+
+    @Test fun creatingAProjectSelectsItWithoutCreatingASession() = draftTest { h ->
+        val created = OpenCodeProject(id = "folder:/srv/code/new", name = "new", directory = "/srv/code/new")
+        val calls = LockIsolated(listOf<Pair<String, String>>())
+        val store = h.store(h.draft().openProjectPicker()) {
+            noSends()
+            this[OpenCodeClient] = this[OpenCodeClient].copy(
+                createDirectory = { _, _, parent, name ->
+                    calls.append(parent to name)
+                    created.directory
+                },
+                resolveLocation = { _, _ -> created },
+            )
+        }
+        store.exhaustive = false
+        store.send(Action.NewProjectTapped)
+        store.send(Action.NewProjectRequested("new", "/srv/code"))
+        store.receive(Action.NewProjectCreated::class)
+        assertEquals(created, store.state.draftProject)
+        assertEquals(created, store.state.projects.first())
+        assertNull(store.state.session)
+        assertNull(store.state.activePicker)
+        assertFalse(store.state.newProjectInFlight)
+        assertEquals(listOf("/srv/code" to "new"), calls.value)
+        store.skipInFlightEffects()
+    }
+
+    @Test fun resolvedProjectMergesMetadataAndKeepsAlternateDirectoryIdentities() = draftTest { h ->
+        val icon = OpenCodeProjectIcon(url = "https://example.test/icon.png")
+        val existing = projects[0].copy(
+            id = "server-root",
+            name = "Custom project",
+            repository = "custom/repository",
+            icon = icon,
+        )
+        val resolved = OpenCodeProject(
+            id = "folder:/srv/code/project-1",
+            name = "project-1",
+            directory = projects[0].directory,
+        )
+        val store = h.store(h.draft(existing).copy(
+            projects = listOf(existing, projects[1]),
+            activePicker = State.ActivePicker.newProject,
+        )) {
+            noSends()
+            this[OpenCodeClient] = this[OpenCodeClient].copy(
+                createDirectory = { _, _, _, _ -> resolved.directory },
+                resolveLocation = { _, _ -> resolved },
+            )
+        }
+        store.exhaustive = false
+        store.send(Action.NewProjectRequested("project-1", "/srv/code"))
+        store.receive(Action.NewProjectCreated::class)
+        val selected = store.state.draftProject!!
+        assertEquals(resolved.id, selected.id)
+        assertEquals(existing.name, selected.name)
+        assertEquals(existing.repository, selected.repository)
+        assertEquals(existing.icon, selected.icon)
+        assertEquals(
+            setOf(resolved.id, existing.id),
+            store.state.projects.filter { it.directory == resolved.directory }.map { it.id }.toSet(),
+        )
+        assertEquals(1, store.state.projects.count { it.id == resolved.id })
+        store.skipInFlightEffects()
+    }
+
+    @Test fun resolvedProjectDoesNotReplaceAnotherCheckoutWithTheSameProjectID() = draftTest { h ->
+        val canonical = OpenCodeProject(
+            id = "shared-project",
+            name = "Canonical",
+            directory = "/work/main",
+            repository = "canonical/repository",
+        )
+        val resolved = OpenCodeProject(id = "shared-project", name = "feature", directory = "/work/feature")
+        val store = h.store(h.draft(canonical).copy(
+            projects = listOf(canonical, projects[1]),
+            activePicker = State.ActivePicker.newProject,
+        )) {
+            noSends()
+            this[OpenCodeClient] = this[OpenCodeClient].copy(
+                createDirectory = { _, _, _, _ -> resolved.directory },
+                resolveLocation = { _, _ -> resolved },
+            )
+        }
+        store.exhaustive = false
+        store.send(Action.NewProjectRequested("feature", "/work"))
+        store.receive(Action.NewProjectCreated::class)
+        val selected = store.state.draftProject!!
+        assertEquals("feature", selected.name)
+        assertNull(selected.repository)
+        assertEquals(
+            setOf("/work/main", "/work/feature"),
+            store.state.projects.filter { it.id == "shared-project" }.map { it.directory }.toSet(),
+        )
+        assertEquals(canonical, store.state.projects.first { it.directory == canonical.directory })
+        store.skipInFlightEffects()
+    }
+
+    @Test fun aFailedCreationKeepsTheDialogAndTheDraft() = draftTest { h ->
+        val store = h.store(h.draft().copy(activePicker = State.ActivePicker.newProject)) {
+            noSends()
+            this[OpenCodeClient] = this[OpenCodeClient].copy(
+                createDirectory = { _, _, _, _ -> throw OpenCodeClientError("Could not create") },
+            )
+        }
+        store.exhaustive = false
+        store.send(Action.NewProjectRequested("new", "/srv/code"))
+        store.receive(Action.NewProjectFailed::class)
+        assertEquals("Could not create", store.state.newProjectError)
+        assertEquals(State.ActivePicker.newProject, store.state.activePicker)
+        assertEquals(projects[0], store.state.draftProject)
+        assertFalse(store.state.newProjectInFlight)
+        store.skipInFlightEffects()
+    }
+
+    @Test fun dismissingNewProjectCancelsItAndIgnoresStaleCompletion() = draftTest { h ->
+        val calls = LockIsolated(0)
+        val store = h.store(h.draft().copy(activePicker = State.ActivePicker.newProject)) {
+            noSends()
+            this[OpenCodeClient] = this[OpenCodeClient].copy(
+                createDirectory = { _, _, _, _ ->
+                    calls.increment()
+                    awaitCancellation()
+                },
+            )
+        }
+        store.exhaustive = false
+        store.send(Action.NewProjectRequested("new", "/srv/code"))
+        val identity = store.state.taskIdentity
+        val operation = store.state.newProjectGeneration
+        store.send(Action.NewProjectRequested("new", "/srv/code"))
+        assertEquals("A second submission cannot duplicate the request", 1, calls.value)
+        store.send(Action.Binding(BindingAction.ActivePicker(null)))
+        assertNull(store.state.activePicker)
+        assertFalse(store.state.newProjectInFlight)
+        val late = OpenCodeProject(id = "folder:/srv/code/new", name = "new", directory = "/srv/code/new")
+        store.send(Action.NewProjectCreated(late, identity, operation))
+        assertEquals(projects[0], store.state.draftProject)
+        store.skipInFlightEffects()
+    }
+
+    @Test fun changingTaskIdentityCancelsNewProjectAndRejectsItsLateResult() = draftTest { h ->
+        val store = h.store(h.draft().copy(activePicker = State.ActivePicker.newProject)) {
+            noSends()
+            this[OpenCodeClient] = this[OpenCodeClient].copy(
+                createDirectory = { _, _, _, _ -> awaitCancellation() },
+            )
+        }
+        store.exhaustive = false
+        store.send(Action.NewProjectRequested("new", "/srv/code"))
+        val identity = store.state.taskIdentity
+        val operation = store.state.newProjectGeneration
+        store.send(Action.PreviewStateReplaced(store.state.copy(visit = store.state.visit + 1)))
+        assertNotEquals(identity, store.state.taskIdentity)
+        assertNull(store.state.activePicker)
+        assertFalse(store.state.newProjectInFlight)
+        assertNotEquals(operation, store.state.newProjectGeneration)
+        val late = OpenCodeProject(id = "folder:/srv/code/new", name = "new", directory = "/srv/code/new")
+        store.send(Action.NewProjectCreated(late, identity, operation))
+        assertEquals(projects[0], store.state.draftProject)
+        assertNull(store.state.activePicker)
+        assertFalse(store.state.newProjectInFlight)
+        store.skipInFlightEffects()
+    }
+
+    @Test fun sessionPromotionClosesNewProjectAndRejectsItsLateResult() = draftTest { h ->
+        val state = h.draft().copy(
+            activePicker = State.ActivePicker.newProject,
+            newProjectInFlight = true,
+            newProjectGeneration = 4,
+        )
+        val created = OpenCodeSession(
+            id = "ses_new",
+            serverTitle = "New session",
+            projectID = "p1",
+            directory = projects[0].directory,
+            updatedAt = SessionTestSupport.distantPast,
+        )
+        val store = h.store(state) {
+            this[OpenCodeClient] = this[OpenCodeClient].copy(
+                getSession = { _, _ -> created },
+                familyPendingRequests = { _, _, _ -> OpenCodePendingRequests(permissions = emptyList(), forms = emptyList()) },
+                pendingInputs = { _, _ -> emptyList() },
+            )
+        }
+        store.exhaustive = false
+        val identity = state.taskIdentity
+        val operation = state.newProjectGeneration
+        store.send(Action.SessionCreated(created))
+        assertNull(store.state.activePicker)
+        assertFalse(store.state.newProjectInFlight)
+        assertFalse(store.state.canChooseProject)
+        val late = OpenCodeProject(id = "folder:/srv/code/new", name = "new", directory = "/srv/code/new")
+        store.send(Action.NewProjectCreated(late, identity, operation))
+        assertEquals(projects[0], store.state.draftProject)
+        store.skipInFlightEffects()
+    }
+
+    @Test fun startingACallClosesNewProjectAndRejectsLateCompletion() = draftTest { h ->
+        val store = h.store(h.draft().copy(activePicker = State.ActivePicker.newProject)) {
+            this[UuidClient] = UuidClient.incrementing()
+            this[OpenCodeClient] = this[OpenCodeClient].copy(
+                createDirectory = { _, _, _, _ -> awaitCancellation() },
+                createSession = { _, _, _ -> throw OpenCodeClientError("Offline") },
+            )
+        }
+        store.exhaustive = false
+        store.send(Action.NewProjectRequested("new", "/srv/code"))
+        val identity = store.state.taskIdentity
+        val operation = store.state.newProjectGeneration
+        store.send(Action.VoiceTapped)
+        assertNull(store.state.activePicker)
+        assertFalse(store.state.newProjectInFlight)
+        assertFalse(store.state.canChooseProject)
+        assertNotEquals(operation, store.state.newProjectGeneration)
+        store.receive(Action.CallSessionResponse::class)
+        assertNull(store.state.callSessionID)
+        assertTrue(store.state.canChooseProject)
+        val late = OpenCodeProject(id = "folder:/srv/code/new", name = "new", directory = "/srv/code/new")
+        store.send(Action.NewProjectCreated(late, identity, operation))
+        assertEquals(projects[0], store.state.draftProject)
+        assertNull(store.state.activePicker)
+        assertFalse(store.state.newProjectInFlight)
+        store.skipInFlightEffects()
     }
 
     // endregion

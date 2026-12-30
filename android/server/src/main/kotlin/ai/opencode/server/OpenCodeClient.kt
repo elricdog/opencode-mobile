@@ -28,6 +28,7 @@ import ai.opencode.server.live.requestCompactSession
 import ai.opencode.server.live.requestCompleteIntegrationOAuth
 import ai.opencode.server.live.requestConnectIntegrationKey
 import ai.opencode.server.live.requestContextUsage
+import ai.opencode.server.live.requestCreateDirectory
 import ai.opencode.server.live.requestCreateSession
 import ai.opencode.server.live.requestDeleteSession
 import ai.opencode.server.live.requestExportSession
@@ -46,6 +47,7 @@ import ai.opencode.server.live.requestInterrupt
 import ai.opencode.server.live.requestIsSessionActive
 import ai.opencode.server.live.requestListDirectory
 import ai.opencode.server.live.requestListDirectoryScoped
+import ai.opencode.server.live.requestLocation
 import ai.opencode.server.live.requestFileBytes
 import ai.opencode.server.live.requestMCPAppResource
 import ai.opencode.server.live.requestMarkdownImage
@@ -129,6 +131,7 @@ import ai.opencode.server.model.OpenCodeOutgoingAttachment
 import ai.opencode.server.model.OpenCodePendingInput
 import ai.opencode.server.model.OpenCodePendingRequests
 import ai.opencode.server.model.OpenCodePermissionReply
+import ai.opencode.server.model.OpenCodeProject
 import ai.opencode.server.model.OpenCodeRunMessagesPage
 import ai.opencode.server.model.OpenCodeServerCapabilities
 import ai.opencode.server.model.OpenCodeSession
@@ -211,6 +214,12 @@ data class OpenCodeClient(
     val interrupt: suspend (server: OpenCodeServer, sessionID: String) -> Boolean,
     /** `id`, when given, names the session: creating it again returns the same one. */
     val createSession: suspend (server: OpenCodeServer, directory: String, id: String?) -> OpenCodeSession,
+    /** Creates one directory inside [parent] and returns its absolute path. */
+    val createDirectory: suspend (server: OpenCodeServer, directory: String?, parent: String, name: String) -> String =
+        { _, _, _, _ -> error("createDirectory is not stubbed") },
+    /** Resolves and registers the project for a server directory. */
+    val resolveLocation: suspend (server: OpenCodeServer, directory: String) -> OpenCodeProject =
+        { _, _ -> error("resolveLocation is not stubbed") },
     val deleteSession: suspend (server: OpenCodeServer, sessionID: String) -> Unit,
     val sessionFamily: suspend (server: OpenCodeServer, root: OpenCodeSession) -> OpenCodeSessionFamily,
     val modelCatalog: suspend (server: OpenCodeServer, directory: String?) -> OpenCodeModelCatalog,
@@ -419,6 +428,8 @@ data class OpenCodeClient(
             runMessages = ::requestRunMessages,
             interrupt = ::requestInterrupt,
             createSession = ::requestCreateSession,
+            createDirectory = ::requestCreateDirectory,
+            resolveLocation = ::requestLocation,
             deleteSession = ::requestDeleteSession,
             sessionFamily = ::requestSessionFamily,
             modelCatalog = ::requestModelCatalog,
@@ -536,6 +547,8 @@ data class OpenCodeClient(
                     runMessages = { _, _, _ -> unimplemented("runMessages") },
                     interrupt = { _, _ -> unimplemented("interrupt") },
                     createSession = { _, _, _ -> unimplemented("createSession") },
+                    createDirectory = { _, _, _, _ -> unimplemented("createDirectory") },
+                    resolveLocation = { _, _ -> unimplemented("resolveLocation") },
                     deleteSession = { _, _ -> unimplemented("deleteSession") },
                     sessionFamily = { _, _ -> unimplemented("sessionFamily") },
                     modelCatalog = { _, _ -> unimplemented("modelCatalog") },

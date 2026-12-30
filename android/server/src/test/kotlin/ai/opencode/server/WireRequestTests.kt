@@ -473,6 +473,71 @@ class WireRequestTests {
     }
 
     @Test
+    fun createDirectoryResolvesTheSelectedFolderWithoutInheritingItsAncestor() = runTest {
+        val fixture = WireFixture { request ->
+            when (request.path) {
+                "/api/experimental/fs/mkdir" -> Reply.Json(
+                    200,
+                    """{"location":{"directory":"/work/current"},"data":{"path":"/work/new project"}}""",
+                )
+                "/api/location" -> Reply.Json(
+                    200,
+                    """{"directory":"/work/new project","project":{"id":"p-root","directory":"/work","canonical":"/work"}}""",
+                )
+                else -> error("Unexpected ${request.route}")
+            }
+        }
+        withFixture(fixture) {
+            val directory = OpenCodeClient.liveValue.createDirectory(fixture.server, "/work/current", "/work", "new project")
+            val project = OpenCodeClient.liveValue.resolveLocation(fixture.server, directory)
+
+            assertEquals("/work/new project", directory)
+            assertEquals("folder:/work/new project", project.id)
+            assertEquals("new project", project.name)
+            assertEquals("/work/new project", project.directory)
+            assertEquals(listOf("POST /api/experimental/fs/mkdir", "GET /api/location"), fixture.requests.map { it.route })
+            assertEquals(
+                listOf("location[directory]" to "/work/current", "path" to "/work", "name" to "new project"),
+                fixture.requests[0].queryItems,
+            )
+            assertEquals(listOf("location[directory]" to "/work/new project"), fixture.requests[1].queryItems)
+            assertEquals("Basic dXNlcjpzZWNyZXQ=", fixture.requests[0].header("Authorization"))
+        }
+    }
+
+    @Test
+    fun resolveLocationKeepsTheIdentityOfAnExactProjectRoot() = runTest {
+        val fixture = WireFixture {
+            Reply.Json(
+                200,
+                """{"directory":"/work/repo","project":{"id":"p-repo","directory":"/work/repo","canonical":"/work/repo"}}""",
+            )
+        }
+        withFixture(fixture) {
+            val project = OpenCodeClient.liveValue.resolveLocation(fixture.server, "/work/repo")
+            assertEquals("p-repo", project.id)
+            assertEquals("repo", project.name)
+            assertEquals("/work/repo", project.directory)
+        }
+    }
+
+    @Test
+    fun resolveLocationUsesFolderIdentityForAnotherCheckout() = runTest {
+        val fixture = WireFixture {
+            Reply.Json(
+                200,
+                """{"directory":"/work/feature","project":{"id":"p-shared","directory":"/work/feature","canonical":"/work/main"}}""",
+            )
+        }
+        withFixture(fixture) {
+            val project = OpenCodeClient.liveValue.resolveLocation(fixture.server, "/work/feature")
+            assertEquals("folder:/work/feature", project.id)
+            assertEquals("feature", project.name)
+            assertEquals("/work/feature", project.directory)
+        }
+    }
+
+    @Test
     fun workspaceFileReadUsesTheConfinedReaderAndReturnsBytes() = runTest {
         val fixture = WireFixture {
             Reply.Json(200, "<html><script src=\"app.js\"></script></html>", mapOf("Content-Type" to "text/html"))

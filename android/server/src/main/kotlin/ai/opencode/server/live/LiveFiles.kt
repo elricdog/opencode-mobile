@@ -14,6 +14,7 @@ import ai.opencode.core.files.AttachmentFileType
 import ai.opencode.server.model.FileReadTarget
 import ai.opencode.server.model.AgentFileReference
 import ai.opencode.server.model.OpenCodeDirectoryListing
+import ai.opencode.server.model.OpenCodeProject
 import ai.opencode.server.model.OpenCodeUploadEvent
 import ai.opencode.server.retry.NetworkRetry
 import ai.opencode.server.retry.RequestIdempotency
@@ -259,6 +260,35 @@ internal suspend fun requestListDirectory(
         throw error
     }
     return directoryListing(payload.location.directory, path, payload.data.map { it.path to it.type })
+}
+
+/** Creates one directory inside [parent] and returns its absolute path. */
+internal suspend fun requestCreateDirectory(
+    server: OpenCodeServer,
+    directory: String?,
+    parent: String,
+    name: String,
+): String {
+    val query = locationQuery(directory) + listOf("path" to parent, "name" to name)
+    return request<DataPayload<DirectoryPayload>>(
+        "/api/experimental/fs/mkdir",
+        query = query,
+        method = "POST",
+        timeout = LOCATION_BOOT_TIMEOUT,
+        idempotency = RequestIdempotency.Idempotent,
+        server = server,
+    ).data.path
+}
+
+/** Resolves and registers the project for a directory created on the server. */
+internal suspend fun requestLocation(server: OpenCodeServer, directory: String): OpenCodeProject {
+    val payload = request<LocationInfoPayload>(
+        "/api/location",
+        query = locationQuery(directory),
+        timeout = LOCATION_BOOT_TIMEOUT,
+        server = server,
+    )
+    return payload.toProject()
 }
 
 internal suspend fun requestListDirectoryScoped(

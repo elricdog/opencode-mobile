@@ -136,7 +136,10 @@ private fun SessionFeature.sessionCreated(
     composerPersistence.promoteDraftOutboxToSession(s.server.persistenceID, draftID, session.id)
     // A session has its project: a Project sheet still up goes, and its folders with it once it
     // has slid away.
-    s = if (s.activePicker == SessionFeature.State.ActivePicker.project || s.activePicker == SessionFeature.State.ActivePicker.files) {
+    s = if (s.activePicker == SessionFeature.State.ActivePicker.project ||
+        s.activePicker == SessionFeature.State.ActivePicker.files ||
+        s.activePicker == SessionFeature.State.ActivePicker.newProject
+    ) {
         s.copy(
             activePicker = null,
             folderBrowser = null,

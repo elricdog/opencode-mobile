@@ -284,6 +284,9 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         val queuedPickDue: OpenCodeModelRef? = null,
         val agentSelection: AgentSelectionState = AgentSelectionState(),
         val projectFilter: String = "",
+        val newProjectInFlight: Boolean = false,
+        val newProjectGeneration: Long = 0,
+        val newProjectError: String? = null,
         val composerAttachments: ComposerAttachmentsFeature.State = ComposerAttachmentsFeature.State(),
         /** Bumped when something asks for the keyboard in this composer. */
         val composerFocusRequest: Int = 0,
@@ -468,7 +471,13 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data class BrowserPeek(val text: String?)
 
         enum class ActivePicker(val rawValue: String) {
-            model("model"), project("project"), requests("requests"), session("session"), notepad("notepad"), files("files");
+            model("model"),
+            project("project"),
+            newProject("newProject"),
+            requests("requests"),
+            session("session"),
+            notepad("notepad"),
+            files("files");
 
             val id: String get() = rawValue
         }
@@ -722,6 +731,18 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data class AgentsResponse(val result: Result<List<OpenCodeAutocompleteAgent>>) : Action
         data class AgentPicked(val agent: String) : Action
         data object ProjectButtonTapped : Action
+        data object NewProjectTapped : Action
+        data class NewProjectRequested(val name: String, val parent: String) : Action
+        data class NewProjectCreated(
+            val project: OpenCodeProject,
+            val identity: State.TaskIdentity,
+            val operation: Long,
+        ) : Action
+        data class NewProjectFailed(
+            val identity: State.TaskIdentity,
+            val operation: Long,
+            val message: String? = null,
+        ) : Action
         data object FilesTapped : Action
         data object FilesOperationStarted : Action
         data class FilesSourceChanged(val source: State.FilesSource) : Action
@@ -1124,6 +1145,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data object WindowReset : CancelID
         data object PromptIndex : CancelID
         data object ReadAloud : CancelID
+        data object NewProject : CancelID
         data object WorkspaceFile : CancelID
         data object PhoneFolder : CancelID
         data object PhoneFile : CancelID

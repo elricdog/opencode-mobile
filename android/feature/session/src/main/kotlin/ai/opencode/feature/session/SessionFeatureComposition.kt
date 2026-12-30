@@ -40,6 +40,13 @@ private object VoiceSlot
 /** Double optional for the call's viewing page. */
 private data class ViewingBox(val page: VoiceViewingPage?)
 
+private data class NewProjectLifecycle(
+    val picker: State.ActivePicker?,
+    val inFlight: Boolean,
+    val canChooseProject: Boolean,
+    val identity: State.TaskIdentity,
+)
+
 /**
  * The session's reducers composed once per feature; the class keeps the result as its lazy
  * `builtBody`.
@@ -202,6 +209,19 @@ internal fun SessionFeature.composedBody(): Reducer<State, Action> {
 
     val fullBody: Reducer<State, Action> = run {
         sessionReducers
+            // Every exit, identity change, or loss of project eligibility invalidates creation.
+            .onChange({
+                NewProjectLifecycle(it.activePicker, it.newProjectInFlight, it.canChooseProject, it.taskIdentity)
+            }) { old, new, state ->
+                val involved = old.picker == State.ActivePicker.newProject || old.inFlight
+                val leaving = involved && (
+                    new.picker != State.ActivePicker.newProject ||
+                        (old.canChooseProject && !new.canChooseProject) ||
+                        old.identity != new.identity
+                    )
+                if (!leaving) return@onChange Reduced(state)
+                invalidateNewProject(state)
+            }
             // A pending request takes the composer as its answer and gives it back as it was;
             // paging or switching requests moves the bar's words.
             .onChange({ it.answerContext }) { old, _, state -> reconcileAnswering(old, state) }

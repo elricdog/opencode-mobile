@@ -1149,8 +1149,10 @@ private fun SessionSheets(store: StoreOf<State, Action>, listContext: SessionLis
                 onProjectPicked = { store.send(Action.ProjectPicked(it)) },
                 onCancel = dismiss,
                 folderBrowser = folderBrowser,
+                onNewProject = { store.send(Action.NewProjectTapped) },
             )
         }
+        State.ActivePicker.newProject -> NewProjectDialog(store)
         State.ActivePicker.files -> if (folderBrowser != null) {
             val phoneBrowser = phoneFolderBrowser
             val phoneContent: (@Composable () -> Unit)? = if (filesSource == State.FilesSource.Phone && phoneBrowser != null) {

@@ -53,6 +53,16 @@
     <string name="session_project_all_projects">Tots els projectes</string>
     <string name="session_project_selected_description">Seleccionada</string>
     <string name="session_project_picker_title">Projecte</string>
+    <string name="session_new_project_new">Project nou…</string>
+    <string name="session_new_project_title">Project nou</string>
+    <string name="session_new_project_name">Nom</string>
+    <string name="session_new_project_parent">Carpeta pare</string>
+    <string name="session_new_project_create">Crea</string>
+    <string name="session_new_project_creating">S\'està creant…</string>
+    <string name="session_new_project_name_required">Introdueix un nom de carpeta.</string>
+    <string name="session_new_project_invalid_name">Utilitza un sol nom de carpeta sense barretes.</string>
+    <string name="session_new_project_path_required">Introdueix la ruta de la carpeta pare.</string>
+    <string name="session_new_project_create_failed">No s\'ha pogut crear el projecte</string>
     <!-- Folder browser -->
     <string name="session_folder_select_description">Seleccioneu la carpeta</string>
     <string name="session_folder_path_description">Camí</string>
