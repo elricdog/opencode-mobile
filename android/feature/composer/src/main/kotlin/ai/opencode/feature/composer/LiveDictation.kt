@@ -458,6 +458,6 @@ class LiveDictation(
     }
 
     private companion object {
-        val FINISH_TIMEOUT = 10.seconds
+        val FINISH_TIMEOUT = 35.seconds
     }
 }

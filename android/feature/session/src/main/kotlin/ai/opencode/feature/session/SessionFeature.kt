@@ -24,11 +24,14 @@ import ai.opencode.core.store.Reducer
 import ai.opencode.core.store.scope
 import ai.opencode.feature.media.AgentFileChecks
 import ai.opencode.feature.media.BrowserFeature
+import ai.opencode.feature.media.WorkspaceHtmlDocument
+import ai.opencode.feature.media.WorkspaceResourceSource
 import ai.opencode.feature.composer.ComposerAttachmentsFeature
 import ai.opencode.feature.composer.ComposerAutocompleteAction
 import ai.opencode.feature.composer.ComposerAutocompleteState
 import ai.opencode.feature.composer.ComposerPersistence
 import ai.opencode.core.files.ComposerStagedFile
+import ai.opencode.core.files.PhoneFolderGrant
 import ai.opencode.feature.composer.DictationClient
 import ai.opencode.feature.composer.DictationFeature
 import ai.opencode.core.experiments.key
@@ -37,6 +40,7 @@ import ai.opencode.core.sharing.ExperimentalFeatures
 import ai.opencode.feature.media.LinkMenuAction
 import ai.opencode.feature.media.LinkProbe
 import ai.opencode.server.model.ModelVisibility
+import android.content.Intent
 import ai.opencode.feature.transcript.list.NewMessagesMark
 import ai.opencode.feature.media.OpenURLClient
 import ai.opencode.feature.media.PageReaderClient
@@ -48,6 +52,7 @@ import ai.opencode.feature.composer.SharedLocation
 import ai.opencode.feature.composer.LocationClientError
 import ai.opencode.feature.media.UniversalLinkClient
 import ai.opencode.feature.voice.LiveSocketWarmerClient
+import ai.opencode.feature.voice.ServerIAVoiceClient
 import ai.opencode.feature.voice.VoiceFeature
 import ai.opencode.feature.voice.VoiceServerChoice
 import ai.opencode.feature.voice.ServerVoiceProvider
@@ -184,6 +189,13 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         val visibleLimit: Int = SessionFeature.baseVisibleLimit,
         /** The leading edge of the window when the reader leaves the live tail. */
         val browsingWindowStartID: String? = null,
+        /** A prompt the rail is paging back towards, until it is loaded and in the window. */
+        val pendingPromptRevealID: String? = null,
+        /** A prompt in the window for the list to scroll to; the list consumes it. */
+        val revealPromptID: String? = null,
+        /** Every prompt the server has, oldest first, read apart from the transcript's pages. */
+        val indexedPrompts: List<RailPrompt> = emptyList(),
+        val hasIndexedPrompts: Boolean = false,
         val earlierHistory: EarlierHistory = EarlierHistory.UnknownEdge,
         val earlierHistoryError: String? = null,
         /** An automatic page failed offline; page again quietly once the connection is back. */
@@ -227,6 +239,10 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         val sentDeliveries: Map<String, OpenCodeDelivery> = emptyMap(),
         /** Deliveries changed here that the server hasn't confirmed yet. */
         val deliveryOverrides: Map<String, OpenCodeDelivery> = emptyMap(),
+        /** Pauses changed here that the server hasn't confirmed yet (SMIOpenCode fork). */
+        val pausedOverrides: Map<String, Boolean> = emptyMap(),
+        /** A queue reorder is rewriting the inbox; further reorders wait for it. */
+        val isReorderingQueue: Boolean = false,
         /** Sends the server never took, in the order they failed. */
         val failedSends: List<FailedSend> = emptyList(),
         /** The failed send whose Move to is on its way; Move to and Retry wait. */
@@ -268,6 +284,9 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         val queuedPickDue: OpenCodeModelRef? = null,
         val agentSelection: AgentSelectionState = AgentSelectionState(),
         val projectFilter: String = "",
+        val newProjectInFlight: Boolean = false,
+        val newProjectGeneration: Long = 0,
+        val newProjectError: String? = null,
         val composerAttachments: ComposerAttachmentsFeature.State = ComposerAttachmentsFeature.State(),
         /** Bumped when something asks for the keyboard in this composer. */
         val composerFocusRequest: Int = 0,
@@ -289,10 +308,15 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         val catchUpFamilyDrafts: Map<String, DraftState> = emptyMap(),
         /** Mutually exclusive sheets. */
         val activePicker: ActivePicker? = null,
+        val filesSource: FilesSource = FilesSource.Server,
+        val filesError: String? = null,
+        val filesGeneration: Long = 0,
         /** Edit's undo is on its way (`stageRevert`). */
         val isUndoingLastMessage: Boolean = false,
         /** A voice call that starts on this session and can retarget across sessions (`@Presents`). */
         val voice: VoiceFeature.State? = null,
+        /** The reply being read aloud through ServerIA, for the glyph's tap to stop it; null when idle. */
+        val readingAloud: String? = null,
         /** A subagent pushed over its parent: its calls start on the root's session. */
         val callsFromRoot: Boolean = false,
         /** A pushed subagent covers this screen. */
@@ -307,6 +331,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         /** What the session IDs linked in this transcript name. */
         val sessionLinks: Map<String, SessionLinkTarget> = emptyMap(),
         val favoriteModelIDs: Shared<Set<String>> = shared(SharedKeys.favoriteModelIDs),
+        val phoneFolderGrants: Shared<Map<String, PhoneFolderGrant>> = shared(SharedKeys.phoneFolderGrants),
         val modelVisibilityByServer: Shared<Map<String, ModelVisibility>> = shared(ModelVisibility.modelVisibilityByServer),
         val hideModelsExperiment: Shared<Boolean> = shared(ExperimentalFeature.hideModels.key),
         val recentModelIDs: Shared<List<String>> = shared(SharedKeys.recentModelIDs),
@@ -329,6 +354,8 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
          * survives dismissal.
          */
         val sessionSheet: SessionSheetFeature.State? = null,
+        /** The notepad's state while its sheet is open; null otherwise. */
+        val notepad: NotepadFeature.State? = null,
         /** Session Media's page over the session, on its filter; null while it's closed. */
         val sessionMediaFilter: SessionMedia.Filter? = null,
         /** Media as tiles or a list; kept while the screen lives, across the viewer, tabs and reopening. */
@@ -339,6 +366,8 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         val sessionMediaNothingNew: Boolean = false,
         /** The server's folders, browsed from the Project sheet (`@Presents`). */
         val folderBrowser: FolderBrowserFeature.State? = null,
+        /** A user-granted phone folder, browsed independently of the server workspace. */
+        val phoneFolderBrowser: PhoneFolderBrowserFeature.State? = null,
         /** What the latest reply filled; null when unknown or nothing fills it. */
         val contextUsage: OpenCodeContextUsage? = null,
         /** A step ended since the last context read, so the next refresh reads it. */
@@ -442,10 +471,18 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data class BrowserPeek(val text: String?)
 
         enum class ActivePicker(val rawValue: String) {
-            model("model"), project("project"), requests("requests"), session("session");
+            model("model"),
+            project("project"),
+            newProject("newProject"),
+            requests("requests"),
+            session("session"),
+            notepad("notepad"),
+            files("files");
 
             val id: String get() = rawValue
         }
+
+        enum class FilesSource { Server, Phone }
 
         data class TaskIdentity(val serverID: String, val visit: Int, val sessionID: String?)
 
@@ -569,6 +606,13 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data class NewMessagesFit(val generation: Int) : Action
         data object ShowEarlierTapped : Action
         data object FillEarlierHistory : Action
+        /** The prompt rail asked for one of its prompts: page back until it is loaded and in the window. */
+        data class PromptRevealTapped(val messageID: String) : Action
+        /** The list is done with [State.revealPromptID], so the same prompt can be asked for again. */
+        data class PromptRevealConsumed(val messageID: String) : Action
+        /** The prompt rail is on a session, or its first read landed: list its prompts. */
+        data object PromptRailAppeared : Action
+        data class PromptIndexLoaded(val sessionID: String, val prompts: List<RailPrompt>, val isComplete: Boolean) : Action
         data class EarlierHistoryResponse(
             val sessionID: String,
             val generation: Int,
@@ -600,6 +644,10 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         /** Raise to Talk: the phone is at the ear, or left it. */
         data class AtEarChanged(val atEar: Boolean) : Action
         data class CopyTextTapped(val text: String) : Action
+        /** Read a reply aloud through ServerIA; the session owns the playback. */
+        data class ListenTapped(val text: String) : Action
+        /** The read-aloud finished or failed, so the glyph is idle again. */
+        data object ReadAloudFinished : Action
         /** Selected text in an assistant reply quoted into the composer draft. */
         data class QuoteTextTapped(val text: String) : Action
         data object VoiceExitFinished : Action
@@ -683,6 +731,49 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data class AgentsResponse(val result: Result<List<OpenCodeAutocompleteAgent>>) : Action
         data class AgentPicked(val agent: String) : Action
         data object ProjectButtonTapped : Action
+        data object NewProjectTapped : Action
+        data class NewProjectRequested(val name: String, val parent: String) : Action
+        data class NewProjectCreated(
+            val project: OpenCodeProject,
+            val identity: State.TaskIdentity,
+            val operation: Long,
+        ) : Action
+        data class NewProjectFailed(
+            val identity: State.TaskIdentity,
+            val operation: Long,
+            val message: String? = null,
+        ) : Action
+        data object FilesTapped : Action
+        data object FilesOperationStarted : Action
+        data class FilesSourceChanged(val source: State.FilesSource) : Action
+        data class PhoneFolderPicked(
+            val resultCode: Int,
+            val data: Intent?,
+            val identity: State.TaskIdentity,
+            val operation: Long,
+        ) : Action
+        data class PhoneFolderGrantReady(
+            val grant: PhoneFolderGrant,
+            val identity: State.TaskIdentity,
+            val operation: Long,
+        ) : Action
+        data class OpenWorkspaceFile(
+            val source: WorkspaceResourceSource,
+            val path: String,
+            val title: String,
+            val identity: State.TaskIdentity,
+            val operation: Long,
+        ) : Action
+        data class WorkspaceFileReady(
+            val document: WorkspaceHtmlDocument,
+            val identity: State.TaskIdentity,
+            val operation: Long,
+        ) : Action
+        data class FilesError(
+            val identity: State.TaskIdentity,
+            val operation: Long,
+            val message: String? = null,
+        ) : Action
         /** The Project sheet finished sliding away. */
         data object ProjectPickerDismissed : Action
         data class ProjectPicked(val project: OpenCodeProject) : Action
@@ -794,6 +885,28 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
             val restoring: OpenCodeDelivery?,
             val error: OpenCodeClientError,
         ) : Action
+
+        /** A live `session.inbox.paused`: one item ([inputID]), or the whole queue (null). */
+        data class InputPaused(val sessionID: String, val inputID: String?, val paused: Boolean) : Action
+        /** Parks or releases the session's queued prompts (SMIOpenCode fork: pause-all). */
+        data class QueuePauseTapped(val paused: Boolean) : Action
+        /** Parks one queued message at the queue's head, or releases it. */
+        data class PendingInputPausedTapped(val id: String, val paused: Boolean) : Action
+        /** A pause change the server refused; [inputID] null for a pause-all, [paused] the asked-for state. */
+        data class QueuePauseFailed(val sessionID: String, val inputID: String?, val paused: Boolean, val error: OpenCodeClientError) : Action
+        /** Moves a queued message to [toIndex] among the pill's rows (SMIOpenCode fork: reorder). */
+        data class QueueRowMoved(val id: String, val toIndex: Int) : Action
+        /** The last reorder settled; the next one may start. */
+        data object QueueReorderFinished : Action
+        /** A reorder the server can't take; [restoring] is the queue as it was. */
+        data class QueueReorderFailed(
+            val sessionID: String,
+            val reason: Reason,
+            val restoring: List<OpenCodePendingInput>,
+            val error: OpenCodeClientError? = null,
+        ) : Action {
+            enum class Reason { Changed, Unsupported }
+        }
         /** A live `session.inbox.enqueued` (or delivery change). */
         data class InputEnqueued(val input: OpenCodePendingInput?) : Action
         data class InputCancelled(val id: String) : Action
@@ -813,7 +926,22 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         /** A header-menu item: the Session sheet's action without opening it. */
         data class SessionMenu(val action: SessionSheetFeature.Action) : Action
         data class SessionSheet(val action: SessionSheetFeature.Action) : Action
+        /** The header menu's Notepad: opens the notepad sheet over the session. */
+        data object NotepadTapped : Action
+        data class Notepad(val action: NotepadFeature.Action) : Action
         data class FolderBrowser(val action: PresentationAction<FolderBrowserFeature.Action>) : Action
+        data class PhoneFolderBrowser(val action: PresentationAction<PhoneFolderBrowserFeature.Action>) : Action
+        data class PhoneFileTapped(
+            val grant: PhoneFolderGrant,
+            val entry: PhoneFileEntry,
+            val identity: State.TaskIdentity,
+            val operation: Long,
+        ) : Action
+        data class PhoneFileStaged(
+            val file: ComposerStagedFile,
+            val identity: State.TaskIdentity,
+            val operation: Long,
+        ) : Action
         data class Autocomplete(val action: ComposerAutocompleteAction) : Action
         data class Delegate(val delegate: SessionFeature.Delegate) : Action
 
@@ -1015,6 +1143,12 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
         data object AutocompleteCommandWait : CancelID
         data object Agents : CancelID
         data object WindowReset : CancelID
+        data object PromptIndex : CancelID
+        data object ReadAloud : CancelID
+        data object NewProject : CancelID
+        data object WorkspaceFile : CancelID
+        data object PhoneFolder : CancelID
+        data object PhoneFile : CancelID
     }
 
     companion object {
@@ -1040,6 +1174,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
             SessionFeature::reduceCallAndBindings,
             SessionFeature::reduceStream,
             SessionFeature::reducePendingInputs,
+            SessionFeature::reduceQueueControls,
             SessionFeature::reduceSending,
             SessionFeature::reduceDictation,
             SessionFeature::reduceRunLifecycle,
@@ -1081,6 +1216,7 @@ class SessionFeature : Reducer<SessionFeature.State, SessionFeature.Action> {
     internal val experimentalFeatures by Dependency(ExperimentalFeatures)
     internal val sessionTimers by Dependency(SessionTimers)
     internal val liveSocketWarmer by Dependency(LiveSocketWarmerClient)
+    internal val serverIA by Dependency(ServerIAVoiceClient)
 
     // endregion
 

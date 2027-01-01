@@ -80,6 +80,7 @@ class HomeSettingsFeature : Reducer<HomeSettingsFeature.State, HomeSettingsFeatu
         data class CallVoiceChanged(val voice: CallVoice) : Action
         data class OpenAIAPIKeyChanged(val key: String?) : Action
         data class XaiAPIKeyChanged(val key: String?) : Action
+        data class ServerIAAPIKeyChanged(val key: String?) : Action
         data class VerifiedVoiceKeyFingerprintChanged(val fingerprint: String?) : Action
         data class AppThemeChanged(val theme: AppTheme) : Action
         data class AppearanceColorSchemeChanged(val scheme: AppearanceColorScheme) : Action
@@ -87,6 +88,7 @@ class HomeSettingsFeature : Reducer<HomeSettingsFeature.State, HomeSettingsFeatu
         data class AppLanguageChanged(val locale: Locale?) : Action
         data class ReturnKeySendsChanged(val on: Boolean) : Action
         data class SendVoiceAsAudioChanged(val on: Boolean) : Action
+        data class QueueByDefaultChanged(val on: Boolean) : Action
         data class ShowThinkingChanged(val on: Boolean) : Action
         data class TranscriptVerbosityChanged(val verbosity: TranscriptVerbosity) : Action
         data class AgentSelectionChanged(val on: Boolean) : Action
@@ -210,6 +212,7 @@ class HomeSettingsFeature : Reducer<HomeSettingsFeature.State, HomeSettingsFeatu
             is Action.CallVoiceChanged -> setShared(VoiceSharedKeys.callVoice, action.voice)
             is Action.OpenAIAPIKeyChanged -> setShared(SharedKeys.openAIAPIKey, action.key)
             is Action.XaiAPIKeyChanged -> setShared(SharedKeys.xaiAPIKey, action.key)
+            is Action.ServerIAAPIKeyChanged -> setShared(SharedKeys.serverAIAPIKey, action.key)
             is Action.VerifiedVoiceKeyFingerprintChanged ->
                 setShared(SharedKeys.verifiedVoiceKeyFingerprint, action.fingerprint)
             is Action.AppThemeChanged ->
@@ -225,6 +228,7 @@ class HomeSettingsFeature : Reducer<HomeSettingsFeature.State, HomeSettingsFeatu
             }
             is Action.ReturnKeySendsChanged -> setShared(SharedKeys.returnKeySends, action.on)
             is Action.SendVoiceAsAudioChanged -> setShared(SharedKeys.sendVoiceAsAudio, action.on)
+            is Action.QueueByDefaultChanged -> setShared(SharedKeys.queueByDefault, action.on)
             is Action.ShowThinkingChanged -> setShared(SharedKeys.showThinking, action.on)
             is Action.TranscriptVerbosityChanged -> setShared(SharedKeys.transcriptVerbosity, action.verbosity)
             is Action.AgentSelectionChanged -> setShared(SharedKeys.agentSelection, action.on)

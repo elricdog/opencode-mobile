@@ -1,6 +1,7 @@
 package ai.opencode.feature.system.share
 
 import ai.opencode.feature.system.R
+import ai.opencode.core.R as CoreR
 import ai.opencode.feature.system.intents.SystemActionActivity
 import ai.opencode.feature.system.notifications.SystemNotificationChannels
 import android.annotation.SuppressLint
@@ -44,7 +45,7 @@ object ShareNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, SystemNotificationChannels.SHARE)
-            .setSmallIcon(R.drawable.ic_opencode_mark)
+            .setSmallIcon(CoreR.drawable.ic_smi_mark)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

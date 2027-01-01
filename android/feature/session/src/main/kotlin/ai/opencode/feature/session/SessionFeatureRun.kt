@@ -129,13 +129,34 @@ private fun SessionFeature.sessionCreated(
         if (state.session == null) SessionTitle.firstPrompt(state.items, reachesStart = state.earlierHistory == SessionFeature.State.EarlierHistory.Exhausted) else null,
     )
     val draftID = state.outboxDraftID
+    val filesActive = state.filesInvolved
     var s = state
     if (s.session == null) s = s.copy(draftBecameSessionID = session.id, initialTranscriptIsFresh = true)
     s = s.copy(outboxDraftID = null, session = session, familySessions = listOf(session), familyRootID = session.id)
     composerPersistence.promoteDraftOutboxToSession(s.server.persistenceID, draftID, session.id)
     // A session has its project: a Project sheet still up goes, and its folders with it once it
     // has slid away.
-    s = if (s.activePicker == SessionFeature.State.ActivePicker.project) s.copy(activePicker = null) else s.copy(folderBrowser = null)
+    s = if (s.activePicker == SessionFeature.State.ActivePicker.project ||
+        s.activePicker == SessionFeature.State.ActivePicker.files ||
+        s.activePicker == SessionFeature.State.ActivePicker.newProject
+    ) {
+        s.copy(
+            activePicker = null,
+            folderBrowser = null,
+            phoneFolderBrowser = null,
+            filesError = null,
+            filesSource = SessionFeature.State.FilesSource.Server,
+            filesGeneration = if (filesActive) s.filesGeneration + 1 else s.filesGeneration,
+        )
+    } else {
+        s.copy(
+            folderBrowser = null,
+            phoneFolderBrowser = null,
+            filesError = null,
+            filesSource = SessionFeature.State.FilesSource.Server,
+            filesGeneration = if (filesActive) s.filesGeneration + 1 else s.filesGeneration,
+        )
+    }
     // The draft's model waits until a send the server admits carries it: its first send may have
     // failed after creating the session, or another model was picked while it was on its way.
     s = s.copy(pendingModel = s.currentModel)
@@ -147,7 +168,8 @@ private fun SessionFeature.sessionCreated(
     // A call on the draft moves onto its session, as if it started there.
     val call: Effect<Action> = if (s.voice?.isOnDraft == true) Effect.send(Action.voicePresented(VoiceFeature.Action.DraftSessionCreated(session))) else Effect.none()
     val pending = startPendingWork(s, attempt = RequestDockFeature.State.LoadAttempt.Initial)
-    return Reduced(pending.state, Effect.merge(pending.effect, call))
+    val fileCancellation = if (filesActive) cancelFileOperations() else Effect.none()
+    return Reduced(pending.state, Effect.merge(fileCancellation, pending.effect, call))
 }
 
 private fun SessionFeature.promptFailed(

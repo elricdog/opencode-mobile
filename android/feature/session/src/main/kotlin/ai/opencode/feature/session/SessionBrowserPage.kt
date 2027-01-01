@@ -26,7 +26,7 @@ import java.util.UUID
 fun SessionBrowserPage(store: StoreOf<SessionFeature.State, SessionFeature.Action>, modifier: Modifier = Modifier) {
     val browser = store.rememberScope(state = { it.browser }, action = { child: BrowserFeature.Action -> SessionFeature.Action.Browser(child) })
     val isOpen by browser.observe { it.isOpen }
-    val replyStatus by store.observe { it.browserReplyStatus }
+    val replyStatus by store.observe { if (it.browser.workspace == null) it.browserReplyStatus else null }
     BackHandler(enabled = isOpen) {
         browser.send(browserBackAction(browser.state))
     }

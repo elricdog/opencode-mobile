@@ -58,6 +58,14 @@
     <string name="composer_queued_cancel_message">Cancel·la el missatge</string>
     <string name="composer_queued_show_less">Mostra menys</string>
     <string name="composer_queued_show_more">Mostra\'n més</string>
+    <string name="composer_queued_pause_all">Posa en pausa la cua</string>
+    <string name="composer_queued_resume_all">Reprèn la cua</string>
+    <string name="composer_queued_pause_item">Posa el missatge en pausa</string>
+    <string name="composer_queued_resume_item">Reprèn el missatge</string>
+    <string name="composer_queued_move_up">Puja</string>
+    <string name="composer_queued_move_down">Baixa</string>
+    <string name="composer_queued_move_to_top">Puja al començament</string>
+    <string name="composer_queued_reorder">Reordena el missatge</string>
     <string name="composer_queued_media_unavailable">%1$s · Contingut multimèdia no disponible</string>
 
     <!-- Request dock -->
@@ -189,6 +197,8 @@
     <string name="composer_dictation_audio_unavailable">El dictat no ha pogut iniciar una sessió d\'àudio.</string>
     <string name="composer_dictation_recognizer_failed">No s\'ha pogut transcriure el dictat (error %1$d)</string>
     <string name="composer_dictation_serveria_key_missing">Afegeix la teva clau de ServerIA a Configuració › Veu per dictar.</string>
+    <string name="composer_dictation_serveria_listening">S\'escolta… transcrivint amb ServerIA</string>
+    <string name="composer_dictation_serveria_transcribing">Transcrivint amb ServerIA…</string>
 
     <!-- File attachments -->
     <string name="composer_file_uploading_description">S\'està pujant, %1$s</string>

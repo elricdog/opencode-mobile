@@ -5,6 +5,7 @@ import ai.opencode.feature.composer.modelpicker.ModelPickerState
 import ai.opencode.feature.composer.RequestDockFeature
 import ai.opencode.feature.composer.DraftState
 import ai.opencode.core.haptics.Haptic
+import ai.opencode.core.strings.localized
 import ai.opencode.core.store.Effect
 import ai.opencode.core.store.Reduced
 import ai.opencode.core.store.cancellable
@@ -119,6 +120,94 @@ internal fun SessionFeature.reduceModelsAndFamily(state: State, action: Action):
 
     Action.ProjectButtonTapped -> Reduced(if (state.canChooseProject) state.openProjectPicker() else state)
 
+    Action.NewProjectTapped -> {
+        if (!state.canChooseProject) {
+            Reduced(state)
+        } else {
+            val next = state.copy(
+                activePicker = State.ActivePicker.newProject,
+                newProjectInFlight = false,
+                newProjectGeneration = state.newProjectGeneration + 1,
+                newProjectError = null,
+            )
+            Reduced(next, Effect.merge(Effect.cancel(CancelID.NewProject), cancelFileOperations()))
+        }
+    }
+
+    is Action.NewProjectRequested -> reduceNewProjectRequested(state, action)
+    is Action.NewProjectCreated -> reduceNewProjectCreated(state, action)
+    is Action.NewProjectFailed -> reduceNewProjectFailed(state, action)
+
+    Action.FilesTapped -> {
+        val opened = state.openFilesPicker()
+        if (opened == null) Reduced(state) else Reduced(
+            opened.copy(filesGeneration = state.filesGeneration + 1),
+            cancelFileOperations(),
+        )
+    }
+
+    Action.FilesOperationStarted -> Reduced(
+        state.copy(filesGeneration = state.filesGeneration + 1),
+        cancelFileOperations(),
+    )
+
+    is Action.FilesSourceChanged -> {
+        val next = state.copy(
+            filesSource = action.source,
+            filesError = null,
+            filesGeneration = state.filesGeneration + 1,
+        )
+        val updated = when (action.source) {
+            State.FilesSource.Server -> {
+                val withServer = next.copy(phoneFolderBrowser = null)
+                if (withServer.activePicker == State.ActivePicker.files && withServer.folderBrowser == null) {
+                    withServer.openFilesPicker() ?: withServer
+                } else withServer
+            }
+            State.FilesSource.Phone -> {
+                val grant = next.phoneFolderGrant
+                val browser = when {
+                    next.activePicker != State.ActivePicker.files || grant == null -> null
+                    next.phoneFolderBrowser?.grant == grant -> next.phoneFolderBrowser
+                    else -> PhoneFolderBrowserFeature.State(grant)
+                }
+                val withPhone = next.copy(phoneFolderBrowser = browser)
+                if (withPhone.activePicker == State.ActivePicker.files && withPhone.folderBrowser == null) {
+                    withPhone.openPhoneFilesPicker() ?: withPhone
+                } else withPhone
+            }
+        }
+        Reduced(updated, cancelFileOperations())
+    }
+
+    is Action.FilesError -> {
+        if (!state.isCurrentFileOperation(action.identity, action.operation) || state.activePicker != State.ActivePicker.files) {
+            Reduced(state)
+        } else {
+            Reduced(state.copy(filesError = action.message ?: localized(R.string.session_files_open_failed_title)))
+        }
+    }
+
+    is Action.PhoneFolderGrantReady -> {
+        val key = state.phoneFolderGrantKey
+        if (!state.isCurrentFileOperation(action.identity, action.operation) || key == null ||
+            state.activePicker != State.ActivePicker.files
+        ) {
+            Reduced(state)
+        } else {
+            state.phoneFolderGrants.update { grants -> grants + (key to action.grant) }
+            Reduced(
+                state.copy(
+                    filesGeneration = state.filesGeneration + 1,
+                    filesSource = State.FilesSource.Phone,
+                    filesError = null,
+                    phoneFolderBrowser = PhoneFolderBrowserFeature.State(action.grant),
+                ),
+                cancelFileOperations(),
+            )
+        }
+    }
+
     // Only the picker's own choice; a system action opening a draft is quiet.
     is Action.ProjectPicked -> pickProject(action.project, byHand = state.activePicker == State.ActivePicker.project, state)
 
@@ -178,6 +267,16 @@ internal fun SessionFeature.reduceModelsAndFamily(state: State, action: Action):
         } else {
             haptics.play(Haptic.tap)
             Reduced(next.copy(activePicker = State.ActivePicker.session))
+        }
+    }
+
+    Action.NotepadTapped -> {
+        val (next, hasPad) = state.ensureNotepad()
+        if (!hasPad) {
+            Reduced(next)
+        } else {
+            haptics.play(Haptic.tap)
+            Reduced(next.copy(activePicker = State.ActivePicker.notepad))
         }
     }
 
@@ -300,7 +399,20 @@ private fun SessionFeature.sessionSheetDelegate(delegate: SessionSheetFeature.De
 private fun SessionFeature.familyPicked(id: String, state: State): Reduced<State, Action> {
     val current = state.session
     val selected = state.familySessions.firstOrNull { it.id == id }
-    if (current == null || selected == null || selected.id == current.id) return Reduced(state.copy(activePicker = null))
+    val filesActive = state.filesInvolved
+    if (current == null || selected == null || selected.id == current.id) {
+        return Reduced(
+            state.copy(
+                activePicker = null,
+                folderBrowser = null,
+                phoneFolderBrowser = null,
+                filesError = null,
+                filesSource = State.FilesSource.Server,
+                filesGeneration = if (filesActive) state.filesGeneration + 1 else state.filesGeneration,
+            ),
+            if (filesActive) cancelFileOperations() else Effect.none(),
+        )
+    }
     // Read the target first: caching the outgoing transcript may evict it.
     val selectedItems = state.familyTranscriptCache[selected.id]
     // What one session's reader saw says nothing about another's.
@@ -385,8 +497,17 @@ private fun SessionFeature.familyPicked(id: String, state: State): Reduced<State
         autoBackgroundClaims = emptyMap(),
         loadError = null,
         activePicker = null,
+        folderBrowser = null,
+        phoneFolderBrowser = null,
+        filesError = null,
+        filesSource = State.FilesSource.Server,
+        filesGeneration = if (filesActive) state.filesGeneration + 1 else state.filesGeneration,
         visibleLimit = SessionFeature.baseVisibleLimit,
         browsingWindowStartID = null,
+        pendingPromptRevealID = null,
+        revealPromptID = null,
+        indexedPrompts = emptyList(),
+        hasIndexedPrompts = false,
         earlierHistory = State.EarlierHistory.UnknownEdge,
         earlierHistoryInsertionID = null,
         earlierHistoryError = null,
@@ -405,11 +526,13 @@ private fun SessionFeature.familyPicked(id: String, state: State): Reduced<State
     val shells = refreshShells(requests.state.copy(jobs = emptyMap(), stoppingIDs = emptySet()))
     val jobs = refreshJobs(shells.state)
     val watchdog = watchdog(jobs.state)
+    val fileCancellation = if (filesActive) cancelFileOperations() else Effect.none()
     return Reduced(
         watchdog.state,
         Effect.merge(
             Effect.merge(state.sideQuestions.map { Effect.cancel(CancelID.SideQuestion(it.id)) }),
             Effect.cancel(CancelID.EarlierHistory),
+            Effect.cancel(CancelID.PromptIndex),
             Effect.cancel(CancelID.PromptEcho),
             Effect.cancel(CancelID.InboxFetch),
             Effect.cancel(CancelID.AutocompleteCatalog),
@@ -424,6 +547,7 @@ private fun SessionFeature.familyPicked(id: String, state: State): Reduced<State
             // Clearing sessionSheet above cancels its auto-rename failure through ifLet teardown.
             endedCall,
             closesPage.effect,
+            fileCancellation,
             abandon.effect,
             Effect.send(Action.RefreshRequested(RefreshReason.Open)),
             requests.effect,
@@ -454,6 +578,113 @@ private fun SessionFeature.pickProject(project: OpenCodeProject, byHand: Boolean
     if (next.primaryAgents.isNotEmpty()) next = next.withPrimaryAgents(emptyList())
     return Reduced(next, Effect.send(Action.AgentsRequested))
 }
+
+internal fun SessionFeature.invalidateNewProject(state: State): Reduced<State, Action> {
+    val next = state.copy(
+        activePicker = if (state.activePicker == State.ActivePicker.newProject) null else state.activePicker,
+        newProjectInFlight = false,
+        newProjectGeneration = state.newProjectGeneration + 1,
+        newProjectError = null,
+    )
+    return Reduced(next, Effect.cancel(CancelID.NewProject))
+}
+
+private fun SessionFeature.reduceNewProjectRequested(
+    state: State,
+    action: Action.NewProjectRequested,
+): Reduced<State, Action> {
+    if (state.activePicker != State.ActivePicker.newProject || !state.canChooseProject || state.newProjectInFlight) {
+        return Reduced(state)
+    }
+    val name = action.name.trim()
+    val parent = action.parent.trim()
+    if (name.isEmpty()) {
+        return Reduced(state.copy(newProjectError = localized(R.string.session_new_project_name_required)))
+    }
+    if (!isValidNewProjectName(name)) {
+        return Reduced(state.copy(newProjectError = localized(R.string.session_new_project_invalid_name)))
+    }
+    if (parent.isEmpty() || parent.any { it.isISOControl() }) {
+        return Reduced(state.copy(newProjectError = localized(R.string.session_new_project_path_required)))
+    }
+
+    val operation = state.newProjectGeneration + 1
+    val identity = state.taskIdentity
+    val server = state.server
+    val client = openCodeClient
+    val next = state.copy(
+        newProjectGeneration = operation,
+        newProjectInFlight = true,
+        newProjectError = null,
+    )
+    return Reduced(
+        next,
+        Effect.merge(
+            cancelFileOperations(),
+            Effect.run<Action>(
+                onError = { error, send -> send(Action.NewProjectFailed(identity, operation, error.message)) },
+            ) { send ->
+                val directory = client.createDirectory(server, state.effectiveDirectory, parent, name)
+                val project = client.resolveLocation(server, directory)
+                if (currentCoroutineContext().isActive) {
+                    send(Action.NewProjectCreated(project, identity, operation))
+                }
+            }.cancellable(CancelID.NewProject, cancelInFlight = true),
+        ),
+    )
+}
+
+private fun SessionFeature.reduceNewProjectCreated(
+    state: State,
+    action: Action.NewProjectCreated,
+): Reduced<State, Action> {
+    if (!state.newProjectInFlight || state.taskIdentity != action.identity || state.newProjectGeneration != action.operation) {
+        return Reduced(state)
+    }
+    if (!state.canChooseProject || state.activePicker != State.ActivePicker.newProject) {
+        return invalidateNewProject(state)
+    }
+    val project = action.project
+    // A shared project ID can name several checkouts. Merge metadata only into the same directory;
+    // never copy the canonical checkout's metadata onto another one.
+    val existing = state.projects.firstOrNull { it.directory == project.directory }
+    val resolved = existing?.let {
+        project.copy(
+            name = it.name,
+            repository = it.repository ?: project.repository,
+            icon = it.icon ?: project.icon,
+        )
+    } ?: project
+    // The picker deduplicates by directory; session lookup still needs alternate IDs and checkouts.
+    val next = state.copy(
+        projects = listOf(resolved) + state.projects.filter { it.id != resolved.id || it.directory != resolved.directory },
+        newProjectInFlight = false,
+        newProjectError = null,
+    )
+    return pickProject(resolved, byHand = true, state = next)
+}
+
+private fun SessionFeature.reduceNewProjectFailed(
+    state: State,
+    action: Action.NewProjectFailed,
+): Reduced<State, Action> {
+    if (!state.newProjectInFlight || state.taskIdentity != action.identity || state.newProjectGeneration != action.operation) {
+        return Reduced(state)
+    }
+    if (!state.canChooseProject || state.activePicker != State.ActivePicker.newProject) {
+        return invalidateNewProject(state)
+    }
+    return Reduced(
+        state.copy(
+            newProjectInFlight = false,
+            newProjectError = action.message?.takeIf { it.isNotBlank() } ?: localized(R.string.session_new_project_create_failed),
+        ),
+    )
+}
+
+private fun isValidNewProjectName(name: String): Boolean =
+    name.isNotEmpty() && name != "." && name != ".." &&
+        !name.contains('/') && !name.contains('\\') && name.none { it.isISOControl() }
 
 /**
  * Family switching retains only a small working set. Eight sessions covers the largest lab family

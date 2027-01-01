@@ -88,7 +88,7 @@ private sealed interface SettingsRoute {
  * ([SettingsFeature.SettingsDelegate.Close]).
  */
 @Composable
-fun SettingsView(store: SettingsStore, modifier: Modifier = Modifier) {
+fun SettingsView(store: SettingsStore, stressTestStore: StressTestStore, modifier: Modifier = Modifier) {
     LaunchedEffect(store) { store.send(SettingsFeature.Action.Task) }
     val path by store.observe { it.path }
     val root by store.observe { it.root }
@@ -119,7 +119,7 @@ fun SettingsView(store: SettingsStore, modifier: Modifier = Modifier) {
                             }
                         }
                     }
-                    is SettingsRoute.Page -> NavEntry(route) { SettingsPageContent(store, route.page) }
+                    is SettingsRoute.Page -> NavEntry(route) { SettingsPageContent(store, route.page, stressTestStore) }
                 }
             },
         )
@@ -127,13 +127,15 @@ fun SettingsView(store: SettingsStore, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun SettingsPageContent(store: SettingsStore, page: SettingsPage) {
+private fun SettingsPageContent(store: SettingsStore, page: SettingsPage, stressTestStore: StressTestStore) {
     when (page) {
         SettingsPage.Server -> ServerPage(store)
         SettingsPage.Appearance -> AppearanceSettingsView(store)
         SettingsPage.Themes -> ThemesSettingsView(store)
         SettingsPage.Language -> LanguageSettingsView(store)
         SettingsPage.Sessions -> SessionsSettingsView(store)
+        SettingsPage.Automations -> AutomationsSettingsView(store)
+        SettingsPage.StressTest -> StressTestSettingsView(store, stressTestStore)
         SettingsPage.Connections -> ConnectionsSettingsView(store)
         SettingsPage.AddProvider -> AddProviderSettingsView(store)
         SettingsPage.Models -> ModelVisibilitySettingsView(store)
@@ -250,7 +252,10 @@ private fun SettingsRootPage(store: SettingsStore) {
     val voiceModeEnabled by remember { shared(SharedKeys.voiceModeEnabled).flow }.collectAsState()
     val developerMode by remember { shared(SharedKeys.developerMode).flow }.collectAsState()
     val hideModels by remember { shared(ExperimentalFeature.hideModels.key).flow }.collectAsState()
+    val automationsEnabled by remember { shared(AutomationsExperimentalKey).flow }.collectAsState()
     val notificationPermission by store.observe { it.notifications.permission }
+    // SMIOpenCode fork: a newer Android release, offered under the version footer.
+    val appUpdate by store.observe { it.appUpdate }
     val returnFocus = rememberSettingsReturnFocus(store, page = null)
     val push = { page: SettingsPage ->
         returnFocus.opened(page)
@@ -278,6 +283,10 @@ private fun SettingsRootPage(store: SettingsStore) {
                 }
                 SettingsDivider(inset = true)
                 SettingsRow(stringResource(R.string.settings_sessions_title), "bubble.left.fill", SettingsTint.Blue, modifier = returnFocus.on(SettingsPage.Sessions)) { push(SettingsPage.Sessions) }
+                if (automationsEnabled) {
+                    SettingsDivider(inset = true)
+                    SettingsRow(stringResource(R.string.settings_automations_title), "clock", SettingsTint.Green, modifier = returnFocus.on(SettingsPage.Automations)) { push(SettingsPage.Automations) }
+                }
                 SettingsDivider(inset = true)
                 SettingsRow(stringResource(R.string.settings_connections_title), "key.fill", SettingsTint.Orange, modifier = returnFocus.on(SettingsPage.Connections)) { push(SettingsPage.Connections) }
                 if (ExperimentalFeature.hideModels.isActive(hideModels)) {
@@ -316,6 +325,19 @@ private fun SettingsRootPage(store: SettingsStore) {
                 SettingsDivider(inset = true)
                 SettingsRow(stringResource(R.string.settings_developer_title), "hammer.fill", SettingsTint.Teal, modifier = returnFocus.on(SettingsPage.Developer), badge = if (developerMode) stringResource(R.string.settings_value_on) else null) {
                     push(SettingsPage.Developer)
+                }
+            }
+            // SMIOpenCode fork: below the version text, only while a newer release is published.
+            appUpdate?.let { update ->
+                settingsSection(key = "app-update") {
+                    val label = when (val phase = update.phase) {
+                        AppUpdateState.Phase.Available -> stringResource(R.string.settings_update_available, update.update.version)
+                        is AppUpdateState.Phase.Downloading -> stringResource(R.string.settings_update_downloading, (phase.fraction * 100).toInt())
+                        is AppUpdateState.Phase.Failed -> phase.message
+                    }
+                    SettingsRow(label, "arrow.down.circle", SettingsTint.Blue, showsChevron = false) {
+                        store.send(SettingsFeature.Action.AppUpdateDownloadTapped)
+                    }
                 }
             }
         }

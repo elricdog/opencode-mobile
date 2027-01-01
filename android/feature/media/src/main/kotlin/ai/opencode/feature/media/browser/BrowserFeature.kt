@@ -34,6 +34,8 @@ class BrowserFeature : Reducer<BrowserFeature.State, BrowserFeature.Action> {
         val sceneID: String? = null,
         /** The last question asked from this page; its reply shows in the capsule. */
         val peekMessageID: String? = null,
+        /** A confined workspace document, rendered without the public browser's privileges. */
+        val workspace: WorkspaceHtmlDocument? = null,
     ) {
         val isOpen: Boolean get() = pageID != null
 
@@ -48,7 +50,7 @@ class BrowserFeature : Reducer<BrowserFeature.State, BrowserFeature.Action> {
             }
         }
 
-        val host: String get() = url?.let(BrowserLinkPolicy::displayHost) ?: ""
+        val host: String get() = if (workspace != null) "" else url?.let(BrowserLinkPolicy::displayHost) ?: ""
 
         /** The title the bar shows: the page's, or its host while loading. */
         val displayTitle: String get() = title.trim().ifEmpty { host }
@@ -56,6 +58,7 @@ class BrowserFeature : Reducer<BrowserFeature.State, BrowserFeature.Action> {
         /** What a question from here asks the page reader for. */
         val shareRequest: PageShareRequest?
             get() {
+                if (workspace != null) return null
                 val pageID = pageID ?: return null
                 val url = url ?: return null
                 return PageShareRequest(pageID = pageID, url = url, title = displayTitle)
@@ -64,12 +67,13 @@ class BrowserFeature : Reducer<BrowserFeature.State, BrowserFeature.Action> {
         /** What the voice agent is told you're looking at. */
         val viewing: VoiceViewingPage?
             get() {
+                if (workspace != null) return null
                 val url = url ?: return null
                 if (pageID == null) return null
                 return VoiceViewingPage(url = url, title = displayTitle, isOpen = true)
             }
 
-        val canSendAsk: Boolean get() = askDraft.isNotBlank()
+        val canSendAsk: Boolean get() = workspace == null && askDraft.isNotBlank()
 
         /** What the page shows: the open visit, or the one sliding off the stack after it closed. */
         data class Snapshot(
@@ -83,8 +87,9 @@ class BrowserFeature : Reducer<BrowserFeature.State, BrowserFeature.Action> {
             val canGoForward: Boolean,
             val isAsking: Boolean,
             val askDraft: String,
+            val workspace: WorkspaceHtmlDocument? = null,
         ) {
-            val canSendAsk: Boolean get() = askDraft.isNotBlank()
+            val canSendAsk: Boolean get() = workspace == null && askDraft.isNotBlank()
 
             companion object {
                 /** The open visit while there is one, or [closing] while a closed page slides off the stack. */
@@ -107,6 +112,7 @@ class BrowserFeature : Reducer<BrowserFeature.State, BrowserFeature.Action> {
                     canGoForward = canGoForward,
                     isAsking = isAsking,
                     askDraft = askDraft,
+                    workspace = workspace,
                 )
             }
 
@@ -116,6 +122,15 @@ class BrowserFeature : Reducer<BrowserFeature.State, BrowserFeature.Action> {
          */
         fun open(url: String, id: UUID): State =
             State(pageID = id, openedURL = url, url = url, isLoading = true)
+
+        fun openWorkspace(document: WorkspaceHtmlDocument, id: UUID): State =
+            State(
+                pageID = id,
+                openedURL = "about:blank",
+                url = "about:blank",
+                title = document.title,
+                workspace = document,
+            )
 
         /** No visit. The caller discards this state's [pageID]. */
         fun close(): State = State()
@@ -145,6 +160,8 @@ class BrowserFeature : Reducer<BrowserFeature.State, BrowserFeature.Action> {
     sealed interface Action {
         /** A public web link tapped in a reply. */
         data class Open(val url: String) : Action
+        /** A session file rendered in the confined workspace sandbox. */
+        data class OpenWorkspace(val document: WorkspaceHtmlDocument) : Action
         /** Back from the first page: the page leaves the stack. */
         data object CloseTapped : Action
         data object BackTapped : Action
@@ -176,11 +193,18 @@ class BrowserFeature : Reducer<BrowserFeature.State, BrowserFeature.Action> {
     private val pageReader by Dependency(PageReaderClient)
 
     override fun reduce(state: State, action: Action): Reduced<State, Action> {
+        if (state.workspace != null && action !is Action.Open && action !is Action.OpenWorkspace && action !is Action.CloseTapped) {
+            return Reduced(state)
+        }
         when (action) {
             is Action.Open -> {
                 // The same page (a link card or the link again) is already on top.
-                if (state.isOpen && state.shows(action.url)) return Reduced(state)
+                if (state.workspace == null && state.isOpen && state.shows(action.url)) return Reduced(state)
                 return Reduced(state.open(action.url, uuid.next()), discard(state.pageID))
+            }
+
+            is Action.OpenWorkspace -> {
+                return Reduced(state.openWorkspace(action.document, uuid.next()), discard(state.pageID))
             }
 
             Action.CloseTapped -> return Reduced(state.close(), discard(state.pageID))

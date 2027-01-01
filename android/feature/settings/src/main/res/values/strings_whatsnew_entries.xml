@@ -921,4 +921,31 @@
     <string name="settings_whatsnew_entry_connect_providers_detail_2">Sign in in your browser, save an API key, or use a login that is already on your OpenCode server.</string>
     <string name="settings_whatsnew_entry_connect_providers_detail_3">Start from /connect to pick one of the new models right after connecting. Switch, rename or remove accounts at any time.</string>
     <string name="settings_whatsnew_entry_connect_providers_example">Type /connect in the composer and pick a provider</string>
+
+    <!-- 2026-12-14-01-queue-by-default -->
+    <string name="settings_whatsnew_entry_queue_by_default_title">Queue by Default</string>
+    <string name="settings_whatsnew_entry_queue_by_default_summary">The Ask OpenCode button and the composer’s send queue by default: a tap queues, touch and hold offers Steer and Queue.</string>
+
+    <!-- 2026-12-14-02-notepad -->
+    <string name="settings_whatsnew_entry_notepad_title">Notepad</string>
+    <string name="settings_whatsnew_entry_notepad_summary">A notepad for each session, kept on the session and synced like the desktop’s.</string>
+    <string name="settings_whatsnew_entry_notepad_detail_1">Every session keeps its own notes.</string>
+    <string name="settings_whatsnew_entry_notepad_detail_2">They travel with the session, so the desktop shows the same notes.</string>
+    <string name="settings_whatsnew_entry_notepad_example">Open Notepad from a session’s menu</string>
+
+    <!-- 2026-12-14-03-session-info -->
+    <string name="settings_whatsnew_entry_session_info_title">Session Info</string>
+    <string name="settings_whatsnew_entry_session_info_summary">A session’s Information window shows what it has used and where it stands.</string>
+    <string name="settings_whatsnew_entry_session_info_detail_1">Tokens: input, output, reasoning and cache.</string>
+    <string name="settings_whatsnew_entry_session_info_detail_2">When the session was created and its outcome.</string>
+    <string name="settings_whatsnew_entry_session_info_detail_3">The metadata the server reports for it.</string>
+    <string name="settings_whatsnew_entry_session_info_example">Open a session’s Information window from its sheet</string>
+
+    <!-- 2026-12-14-04-serveria-voice -->
+    <string name="settings_whatsnew_entry_serveria_voice_title">ServerIA Voice</string>
+    <string name="settings_whatsnew_entry_serveria_voice_summary">Dictation transcribes through ServerIA’s whisper, and a speaker glyph reads replies aloud with its omnivoice.</string>
+    <string name="settings_whatsnew_entry_serveria_voice_detail_1">Dictation runs on ServerIA’s whisper STT instead of the on-device recognizer.</string>
+    <string name="settings_whatsnew_entry_serveria_voice_detail_2">A speaker glyph beside Copy reads a reply aloud through ServerIA’s omnivoice TTS.</string>
+    <string name="settings_whatsnew_entry_serveria_voice_detail_3">Your ServerIA key lives in Settings › Voice › ServerIA.</string>
+    <string name="settings_whatsnew_entry_serveria_voice_example">Dictate a message, or tap the speaker under a reply to hear it</string>
 </resources>

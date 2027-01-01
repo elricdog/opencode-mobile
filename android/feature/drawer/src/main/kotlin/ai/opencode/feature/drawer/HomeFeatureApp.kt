@@ -11,5 +11,6 @@ import ai.opencode.feature.drawer.HomeFeature.State
  */
 fun State.keepingSettings(previous: State?): State {
     val settings = previous?.settings ?: return this
-    return presentingSettings(settings)
+    val retainedStressTest = stressTest ?: previous.stressTest
+    return copy(stressTest = retainedStressTest).presentingSettings(settings)
 }

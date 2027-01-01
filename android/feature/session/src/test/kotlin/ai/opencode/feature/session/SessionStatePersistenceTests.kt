@@ -1,5 +1,7 @@
 package ai.opencode.feature.session
 
+import ai.opencode.core.files.PhoneFolderGrant
+import ai.opencode.core.sharing.SharedKeys
 import ai.opencode.core.testing.TestIsolationRule
 import ai.opencode.feature.composer.ComposerPersistence
 import ai.opencode.feature.composer.PersistedSessionState
@@ -48,5 +50,16 @@ class SessionStatePersistenceTests {
         assertEquals(mapOf("frm_state" to 1), store.state.questionPageIndices)
         assertEquals(mapOf("frm_state/q1" to "Half typed"), store.state.answerDrafts)
         h.skipInFlightEffects()
+    }
+
+    @Test fun phoneFolderGrantsRoundTripThroughSharedStorageSerializer() {
+        val grant = PhoneFolderGrant(
+            uri = "content://documents/tree/root",
+            rootDocumentID = "root",
+            displayName = "Phone",
+        )
+        val grants = mapOf("server|session" to grant)
+        val encoded = json.encodeToString(SharedKeys.phoneFolderGrants.serializer, grants)
+        assertEquals(grants, json.decodeFromString(SharedKeys.phoneFolderGrants.serializer, encoded))
     }
 }

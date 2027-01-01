@@ -27,6 +27,8 @@ import ai.opencode.core.ui.rememberAccessibilityFocusRequest
 import ai.opencode.feature.session.SessionFeature.Action
 import ai.opencode.feature.composer.AttachmentPickerButton
 import ai.opencode.feature.composer.ComposerAgentChip
+import ai.opencode.core.sharing.SharedKeys
+import ai.opencode.core.sharing.shared
 import ai.opencode.core.store.observe
 import ai.opencode.feature.composer.RequestDockMetrics
 import ai.opencode.feature.composer.SelectionMark
@@ -456,6 +458,7 @@ private fun SessionComposerEnv.HoldToDictate(label: String, content: @Composable
 @Composable
 internal fun SessionComposerEnv.TrailingButton(control: ComposerTrailingControl) {
     val steers = s.isRunning && control == ComposerTrailingControl.Send(enabled = true)
+    val queueByDefault by remember { shared(SharedKeys.queueByDefault).flow }.collectAsState()
     val visualOffset = (ComposerTunables.innerHorizontal + (44 - ComposerTunables.buttonDiameter) / 2) - ComposerTunables.trailingGap
     val disabled = (host.isImportingImages && control == ComposerTrailingControl.Send(enabled = true)) ||
         (control is ComposerTrailingControl.Send && !control.enabled)
@@ -512,9 +515,11 @@ internal fun SessionComposerEnv.TrailingButton(control: ComposerTrailingControl)
             steers -> DeliveryMenu(
                 onSend = { sendMessage(if (it == ai.opencode.server.model.OpenCodeDelivery.Queue) Action.QueueTapped else Action.SendTapped) },
                 enabled = !disabled,
-                // iOS `accessibilityHint` “Steers at the next step. Touch and hold to queue after this response.”
-                clickLabel = stringResource(R.string.session_delivery_steer_label),
-                longClickLabel = stringResource(R.string.session_delivery_queue_label),
+                queueByDefault = queueByDefault,
+                // Tap queues after this response when Queue by Default is on; otherwise it steers.
+                // Touch and hold offers Steer and Queue either way.
+                clickLabel = stringResource(if (queueByDefault) R.string.session_delivery_queue_label else R.string.session_delivery_steer_label),
+                longClickLabel = stringResource(if (queueByDefault) R.string.session_delivery_steer_label else R.string.session_delivery_queue_label),
             ) { menuModifier ->
                 Box(menuModifier.openCodeTapTarget(accessibility = false).then(semantics), contentAlignment = Alignment.Center) { label() }
             }

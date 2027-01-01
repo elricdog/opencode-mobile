@@ -1,6 +1,7 @@
 package ai.opencode.feature.session
 
 import ai.opencode.core.strings.localized
+import ai.opencode.core.files.PhoneFolderGrant
 import ai.opencode.feature.composer.RequestDockFeature
 import ai.opencode.feature.composer.UndoSnapshot
 import ai.opencode.feature.composer.DraftState
@@ -56,7 +57,7 @@ fun State.withDraft(text: String): State =
 
 val State.browserAskIsLive: Boolean
     get() {
-        if (!browser.isOpen) return false
+        if (browser.workspace != null || !browser.isOpen) return false
         val id = browser.peekMessageID ?: return false
         if (failedSends.withID(id) != null || id in cancelledInputIDs) return false
         return promptStates[id] != null || queuedInputs.any { it.id == id } || isRunning
@@ -65,7 +66,7 @@ val State.browserAskIsLive: Boolean
 /** Null when there's nothing to show: the send failed or was cancelled, or the turn ended without prose. */
 val State.browserPeek: State.BrowserPeek?
     get() {
-        if (!browser.isOpen) return null
+        if (browser.workspace != null || !browser.isOpen) return null
         val id = browser.peekMessageID ?: return null
         if (failedSends.withID(id) != null || id in cancelledInputIDs) return null
         val sent = items.indexOfLast { TranscriptEntry.promptID(it) == id }
@@ -105,8 +106,13 @@ val State.backgroundShells: List<OpenCodeShell>
 
 /** Something the person opened over this session. */
 val State.presentsOverSession: Boolean
-    get() = activePicker != null || voice != null || folderBrowser != null || shellOutput != null ||
+    get() = activePicker != null || voice != null || folderBrowser != null || phoneFolderBrowser != null || shellOutput != null ||
         browser.isOpen || requestDock.isAnswering
+
+/** Whether file browsing or one of its asynchronous opens belongs to this sheet. */
+val State.filesInvolved: Boolean
+    get() = activePicker == State.ActivePicker.files || folderBrowser?.mode == FolderBrowserFeature.Mode.Files ||
+        phoneFolderBrowser != null || filesError != null
 
 /** Only the transcript's tail can hold the run's current tool. */
 val State.foregroundWork: State.ForegroundWork?
@@ -178,6 +184,11 @@ val State.errorMessage: String?
 fun State.withErrorMessage(value: String?): State = copy(loadError = value)
 
 val State.effectiveDirectory: String? get() = session?.directory ?: draftProject?.directory
+
+val State.phoneFolderGrantKey: String? get() = session?.let { "${server.persistenceID}|${it.id}" }
+
+val State.phoneFolderGrant: PhoneFolderGrant?
+    get() = phoneFolderGrantKey?.let { phoneFolderGrants.value[it] }
 
 // endregion
 
@@ -484,6 +495,41 @@ val State.taskIdentity: State.TaskIdentity
 fun State.openProjectPicker(): State =
     copy(activePicker = State.ActivePicker.project, projectFilter = "", folderBrowser = FolderBrowserFeature.State(server = server))
 
+/** The session's files, confined to its current project directory. */
+fun State.openFilesPicker(): State? {
+    val directory = effectiveDirectory ?: return null
+    return copy(
+        activePicker = State.ActivePicker.files,
+        filesSource = State.FilesSource.Server,
+        filesError = null,
+        phoneFolderBrowser = null,
+        folderBrowser = FolderBrowserFeature.State(
+            server = server,
+            mode = FolderBrowserFeature.Mode.Files,
+            rootDirectory = directory,
+            routes = listOf(FolderBrowserFeature.Route(directory)),
+        ),
+    )
+}
+
+fun State.openPhoneFilesPicker(): State? {
+    val grant = phoneFolderGrant ?: return null
+    val directory = effectiveDirectory
+    val serverBrowser = folderBrowser ?: FolderBrowserFeature.State(
+        server = server,
+        mode = FolderBrowserFeature.Mode.Files,
+        rootDirectory = directory,
+        routes = directory?.let { listOf(FolderBrowserFeature.Route(it)) }.orEmpty(),
+    )
+    return copy(
+        activePicker = State.ActivePicker.files,
+        filesSource = State.FilesSource.Phone,
+        filesError = null,
+        folderBrowser = serverBrowser,
+        phoneFolderBrowser = PhoneFolderBrowserFeature.State(grant),
+    )
+}
+
 /** Typed admission and queued prompts bridge gaps in server execution; a voice call also owns work until its replies arrive. */
 val State.isRunning: Boolean get() = isAwaitingReply || isExternallyActive || isRunningVoiceWork
 
@@ -543,6 +589,21 @@ fun State.ensureSessionSheet(): Pair<State, Boolean> {
     var sheet = sessionSheet
     if (sheet?.sessionID != session.id) sheet = SessionSheetFeature.State(server = server, sessionID = session.id)
     return copy(sessionSheet = sheet.copy(pendingModel = pendingModel)) to true
+}
+
+/** Returns the state with a Notepad for the current session, loaded from its metadata, and whether there is one. */
+fun State.ensureNotepad(): Pair<State, Boolean> {
+    val session = session ?: return this to false
+    var pad = notepad
+    if (pad?.sessionID != session.id) {
+        pad = NotepadFeature.State(
+            server = server,
+            sessionID = session.id,
+            metadata = session.metadata,
+            data = NotepadData.fromMetadata(session.metadata),
+        )
+    }
+    return copy(notepad = pad) to true
 }
 
 /** Records a session in this family as read up to its idle watermark. */

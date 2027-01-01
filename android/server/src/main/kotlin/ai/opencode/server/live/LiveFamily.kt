@@ -315,4 +315,5 @@ internal fun session(payload: SessionPayload) = OpenCodeSession(
     cost = payload.cost,
     revertMessageID = payload.revert?.messageID,
     archivedMilliseconds = payload.time.archived?.toLong(),
+    queuePaused = payload.queuePaused == true,
 )

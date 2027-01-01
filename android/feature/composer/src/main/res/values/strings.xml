@@ -57,6 +57,14 @@
     <string name="composer_queued_cancel_message">Cancel Message</string>
     <string name="composer_queued_show_less">Show Less</string>
     <string name="composer_queued_show_more">Show More</string>
+    <string name="composer_queued_pause_all">Pause queue</string>
+    <string name="composer_queued_resume_all">Resume queue</string>
+    <string name="composer_queued_pause_item">Pause message</string>
+    <string name="composer_queued_resume_item">Resume message</string>
+    <string name="composer_queued_move_up">Move up</string>
+    <string name="composer_queued_move_down">Move down</string>
+    <string name="composer_queued_move_to_top">Move to top</string>
+    <string name="composer_queued_reorder">Reorder message</string>
     <string name="composer_queued_media_unavailable">%1$s · Media unavailable</string>
 
     <!-- Request dock -->
@@ -185,6 +193,9 @@
     <string name="composer_dictation_locale_unsupported">Dictation isn’t available for your language yet.</string>
     <string name="composer_dictation_audio_unavailable">Dictation couldn’t start an audio session.</string>
     <string name="composer_dictation_recognizer_failed">Couldn’t transcribe dictation (error %1$d)</string>
+    <string name="composer_dictation_serveria_key_missing">Add your ServerIA key in Settings › Voice to dictate.</string>
+    <string name="composer_dictation_serveria_listening">Listening… transcribing with ServerIA</string>
+    <string name="composer_dictation_serveria_transcribing">Transcribing with ServerIA…</string>
 
     <!-- File attachments -->
     <string name="composer_file_uploading_description">Uploading, %1$s</string>

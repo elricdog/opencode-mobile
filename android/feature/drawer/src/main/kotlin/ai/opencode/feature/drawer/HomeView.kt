@@ -71,6 +71,7 @@ import ai.opencode.feature.settings.LocalAppearanceTranscriptPreview
 import ai.opencode.feature.settings.SettingsFeature
 import ai.opencode.feature.settings.SettingsPresentation
 import ai.opencode.feature.settings.SettingsView
+import ai.opencode.feature.settings.StressTestFeature
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -732,7 +733,15 @@ private fun HomeSettings(store: StoreOf<HomeFeature.State, HomeFeature.Action>) 
             action = { HomeFeature.Action.SettingsScreen(PresentationAction.Presented(it)) },
         )
     }
-    CompositionLocalProvider(LocalAppearanceTranscriptPreview provides AppearanceTranscriptPreviewRows) { SettingsView(settings) }
+    val stressTest = remember(store) {
+        store.scope<HomeFeature.State, HomeFeature.Action, StressTestFeature.State?, StressTestFeature.Action>(
+            state = { it.stressTest },
+            action = { HomeFeature.Action.StressTest(it) },
+        )
+    }
+    CompositionLocalProvider(LocalAppearanceTranscriptPreview provides AppearanceTranscriptPreviewRows) {
+        SettingsView(settings, stressTest)
+    }
 }
 
 /**

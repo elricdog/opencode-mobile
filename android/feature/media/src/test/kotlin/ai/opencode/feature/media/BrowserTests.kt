@@ -378,6 +378,40 @@ class BrowserFeatureTests {
         state = state.close()
         assertEquals(BrowserFeature.State(), state)
     }
+
+    @Test
+    fun workspaceVisitHasNoWebPrivileges() = runTest {
+        val source = object : WorkspaceResourceSource {
+            override suspend fun read(relativePath: String): ByteArray? = null
+            override fun mimeType(relativePath: String): String = "text/html"
+        }
+        val document = WorkspaceHtmlDocument(
+            title = "Preview",
+            virtualPath = "index.html",
+            html = "<h1>Hello</h1>",
+            source = source,
+        )
+        val store = TestStore(BrowserFeature.State(), BrowserFeature(), this) {
+            this[UuidClient] = UuidClient.incrementing()
+        }
+        store.send(BrowserFeature.Action.OpenWorkspace(document)) {
+            it.copy(
+                pageID = uuid(0),
+                openedURL = "about:blank",
+                url = "about:blank",
+                title = "Preview",
+                workspace = document,
+            )
+        }
+        assertNull(store.state.shareRequest)
+        assertNull(store.state.viewing)
+        store.send(BrowserFeature.Action.AskTapped)
+        store.send(BrowserFeature.Action.AskDraftChanged("Summarize"))
+        assertFalse(store.state.canSendAsk)
+        assertFalse(store.state.isAsking)
+        store.send(BrowserFeature.Action.CloseTapped) { BrowserFeature.State() }
+        store.finish()
+    }
 }
 
 /** What the menu offers. */

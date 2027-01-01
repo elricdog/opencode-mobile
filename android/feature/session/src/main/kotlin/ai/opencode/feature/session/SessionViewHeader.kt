@@ -558,10 +558,14 @@ private fun SessionMenu(
                 contentPadding = PaddingWithIndent,
             )
         }
+        MenuItem(stringResource(R.string.session_files), SFSymbol.Folder, Modifier.testTag("session-menu-files")) {
+            send(Action.FilesTapped)
+        }
         MenuItem(stringResource(R.string.session_media_title), SFSymbol.PhotoOnRectangle, Modifier.testTag("session-menu-media")) {
             send(Action.SessionMediaTapped)
         }
         MenuItem(stringResource(R.string.session_info), SFSymbol.InfoCircle) { send(Action.SessionInfoTapped) }
+        MenuItem(stringResource(R.string.session_notepad), SFSymbol.DocText) { send(Action.NotepadTapped) }
         if (developerMode) {
             MenuItem("Report a Problem", SFSymbol.ExclamationmarkBubble, Modifier.testTag("session-menu-report-problem")) {
                 send(Action.ReportProblemTapped)

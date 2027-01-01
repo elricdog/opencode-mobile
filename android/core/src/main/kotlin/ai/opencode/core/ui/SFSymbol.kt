@@ -106,6 +106,7 @@ enum class SFSymbol(val sfName: String, @DrawableRes val drawable: Int) {
     DocText("doc.text", R.drawable.ms_description),
     DocTextMagnifyingglass("doc.text.magnifyingglass", R.drawable.ms_plagiarism),
     DocZipper("doc.zipper", R.drawable.ms_folder_zip),
+    DragHandle("drag.handle", R.drawable.ms_drag_handle),
     DotRadiowavesLeftAndRight("dot.radiowaves.left.and.right", R.drawable.ms_sensors),
     Ellipsis("ellipsis", R.drawable.ms_more_vert),
     EllipsisCircle("ellipsis.circle", R.drawable.ms_pending),

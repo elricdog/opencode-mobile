@@ -46,7 +46,12 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /** Response bytes with the identity of the request that fetched them. */
-internal class MeasuredResponse(val data: ByteArray, val requestID: String, val correlation: NetworkRetry.Correlation) {
+internal class MeasuredResponse(
+    val data: ByteArray,
+    val requestID: String,
+    val correlation: NetworkRetry.Correlation,
+    val statusCode: Int,
+) {
     val count: Int get() = data.size
 }
 
@@ -132,7 +137,15 @@ internal suspend fun Call.awaitResponse(maxBytes: Long = MAX_RESPONSE_BYTES): Ra
                 null
             }
             if (result == null) {
-                if (continuation.isActive) continuation.resumeWithException(OpenCodeClientError(localized(R.string.server_error_response_too_large)))
+                if (continuation.isActive) {
+                    continuation.resumeWithException(
+                        OpenCodeClientError(
+                            localized(R.string.server_error_response_too_large),
+                            statusCode = response.code,
+                            serverResponseReceived = response.code in 200..299,
+                        ),
+                    )
+                }
                 return
             }
             continuation.resume(result)
@@ -192,12 +205,17 @@ internal suspend inline fun <reified T> request(
     followsRedirects: Boolean = true,
     isConnectionProbe: Boolean = false,
     server: OpenCodeServer,
+    pathIsEncoded: Boolean = false,
 ): T {
     val response = perform(
         path, query, method, body, timeout, idempotency, retry, followsRedirects,
-        isConnectionProbe = isConnectionProbe, server = server,
+        isConnectionProbe = isConnectionProbe, server = server, pathIsEncoded = pathIsEncoded,
     )
-    return decodedAs(response.data)
+    return try {
+        decodedAs(response.data)
+    } catch (error: OpenCodeClientError) {
+        throw error.copy(statusCode = response.statusCode, serverResponseReceived = true)
+    }
 }
 
 /** [request] with the failure captured as a value. */
@@ -208,6 +226,19 @@ internal suspend inline fun <reified T> capturedRequest(
     server: OpenCodeServer,
 ): Result<T> = try { Result.success(request<T>(path, query, timeout = timeout, server = server)) } catch (error: OpenCodeClientError) {
     Result.failure(error)
+}
+
+/** Preserves an already encoded path instead of escaping its percent bytes a second time. */
+private fun requestEndpoint(
+    server: OpenCodeServer,
+    path: String,
+    query: List<Pair<String, String>>,
+    pathIsEncoded: Boolean,
+): HttpUrl? {
+    if (!pathIsEncoded) return server.endpoint(path, query)
+    val endpoint = server.endpoint("/", query) ?: return null
+    val encodedPath = if (path.startsWith("/")) path else "/$path"
+    return endpoint.newBuilder().encodedPath(encodedPath).build()
 }
 
 /**
@@ -227,8 +258,10 @@ internal suspend fun perform(
     longPoll: Boolean = false,
     isConnectionProbe: Boolean = false,
     server: OpenCodeServer,
+    pathIsEncoded: Boolean = false,
+    maxBytes: Long = MAX_RESPONSE_BYTES,
 ): MeasuredResponse {
-    val url = server.endpoint(path, query) ?: throw OpenCodeClientError(localized(R.string.server_error_invalid_url))
+    val url = requestEndpoint(server, path, query, pathIsEncoded) ?: throw OpenCodeClientError(localized(R.string.server_error_invalid_url))
     val contact = server.persistenceID
     val idempotency = idempotency ?: RequestIdempotency.forMethod(method)
     // Only a read that can be sent again is cut off when the link changes: not a send or a reply
@@ -248,12 +281,12 @@ internal suspend fun perform(
             // Read before routing, so a change while the route is found counts.
             val epoch = link.epoch()
             val target = if (isConnectionProbe) server else link.route(server)
-            val targetURL = target.endpoint(path, query) ?: url
+            val targetURL = requestEndpoint(target, path, query, pathIsEncoded) ?: url
             val sentAt = Clock.liveValue.now()
             try {
                 performOnce(
                     targetURL, path, method, body, timeout, followsRedirects, longPoll, isConnectionProbe,
-                    interruptibleSince = if (interruptible) epoch else null, server = target,
+                    interruptibleSince = if (interruptible) epoch else null, server = target, maxBytes = maxBytes,
                 )
             } catch (error: OpenCodeClientError) {
                 // The address in use didn't answer: the next attempt races again.
@@ -293,6 +326,7 @@ private suspend fun performOnce(
     isConnectionProbe: Boolean,
     interruptibleSince: ServerLinkEpoch?,
     server: OpenCodeServer,
+    maxBytes: Long,
 ): MeasuredResponse {
     val requestID = UUID.randomUUID().toString().uppercase()
     val correlation = NetworkRetry.correlation.current() ?: NetworkRetry.Correlation()
@@ -312,7 +346,7 @@ private suspend fun performOnce(
     val response = try {
         val send: suspend () -> RawResponse = {
             val client = (if (longPoll) transport.longPoll else transport.request).withTimeout(timeout, followsRedirects)
-            client.newCall(builder.build()).awaitResponse()
+            client.newCall(builder.build()).awaitResponse(maxBytes = maxBytes)
         }
         if (interruptibleSince != null) untilLinkChanges(interruptibleSince, server, link, send) else send()
     } catch (changed: LinkChanged) {
@@ -337,12 +371,12 @@ private suspend fun performOnce(
         AppLog.network.notice {
             "$method ${loggablePath(path)}: HTTP ${response.code}${if (locationMissing) " (location missing)" else ""} after ${(clock.now() - started).logSummary}"
         }
-        val commandFailure = OpenCodeClientError.commandFailureMessage(response.body)
+        val commandFailure = OpenCodeClientError.commandFailureMessage(response.body, path)
         throw statusError(response.code, response.headers["Retry-After"], locationMissing, commandFailure)
     }
     ServerContact.shared.heard(server.persistenceID, response.url)
     link.noteAnswer(if (isConnectionProbe) null else server.persistenceID)
-    return MeasuredResponse(response.body, requestID, correlation)
+    return MeasuredResponse(response.body, requestID, correlation, response.code)
 }
 
 private class LinkChanged : Exception()

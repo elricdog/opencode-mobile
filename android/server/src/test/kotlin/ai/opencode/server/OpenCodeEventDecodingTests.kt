@@ -348,6 +348,15 @@ class OpenCodeEventDecodingTests {
                 decodeStreamFrame("{\"type\":\"$type\",\"data\":{\"sessionID\":\"ses_fixture\",\"inboxID\":\"msg_input\"}}"),
             )
         }
+        // SMIOpenCode fork: a pause event carries the item's ID, or none for a pause-all.
+        assertEquals(
+            OpenCodeServerEvent.InputPaused("ses_fixture", "msg_q", true),
+            decodeStreamFrame("{\"type\":\"session.inbox.paused\",\"data\":{\"sessionID\":\"ses_fixture\",\"inboxID\":\"msg_q\",\"paused\":true}}"),
+        )
+        assertEquals(
+            OpenCodeServerEvent.InputPaused("ses_fixture", null, false),
+            decodeStreamFrame("{\"type\":\"session.inbox.paused\",\"data\":{\"sessionID\":\"ses_fixture\",\"paused\":false}}"),
+        )
     }
 
     /**

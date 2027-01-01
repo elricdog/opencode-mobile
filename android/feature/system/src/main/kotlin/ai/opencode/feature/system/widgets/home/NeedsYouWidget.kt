@@ -1,5 +1,6 @@
 package ai.opencode.feature.system.widgets.home
 
+import ai.opencode.core.R as CoreR
 import ai.opencode.core.strings.localized
 import ai.opencode.core.strings.localizedPlural
 import ai.opencode.feature.system.R
@@ -390,7 +391,7 @@ private fun codeColumns(width: Float, scale: Float, label: String?): Int {
 @Composable
 private fun Mark(size: Int, color: ColorProvider = homeWidgetColors.text) {
     Image(
-        provider = ImageProvider(R.drawable.ic_opencode_mark),
+        provider = ImageProvider(CoreR.drawable.ic_smi_mark),
         contentDescription = null,
         modifier = GlanceModifier.size(size.dp),
         colorFilter = ColorFilter.tint(color),

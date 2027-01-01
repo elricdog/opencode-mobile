@@ -156,6 +156,10 @@
     <string name="voice_error_audio_reset">El sistema restableció el audio. Inicia la llamada de nuevo.</string>
     <string name="voice_error_missing_phone_key">Añade tu clave API de %1$s en Ajustes para usar la voz.</string>
 
+    <!-- ServerIA voice (STT/TTS) -->
+    <string name="voice_serveria_error_missing_key">Añade tu clave ServerIA en Ajustes &gt; Voz para usar la voz.</string>
+    <string name="voice_serveria_error_failed">No se pudo contactar con la voz de ServerIA.</string>
+
     <!-- Voice accents -->
     <string name="voice_accent_australian_english">Inglés australiano</string>
     <string name="voice_accent_british_english">Inglés británico</string>

@@ -32,6 +32,7 @@ import ai.opencode.feature.settings.ModelVisibilityFeature
 import ai.opencode.feature.settings.SettingsFeature
 import ai.opencode.feature.settings.SettingsFeature.SettingsDelegate
 import ai.opencode.feature.settings.SettingsPage
+import ai.opencode.feature.settings.StressTestFeature
 import ai.opencode.feature.system.notifications.NotificationPermission
 import ai.opencode.feature.system.notifications.NotificationPermissionClient
 import ai.opencode.feature.system.notifications.PushSetting
@@ -51,7 +52,11 @@ import ai.opencode.server.model.OpenCodeModelCatalog
 import ai.opencode.server.model.OpenCodePendingInput
 import ai.opencode.server.model.OpenCodePendingRequests
 import ai.opencode.server.model.OpenCodeSession
+import ai.opencode.server.model.StressTestConfig
+import ai.opencode.server.model.StressTestRun
+import ai.opencode.server.model.StressTestStatus
 import ai.opencode.server.model.OpenCodeTranscriptItem
+import ai.opencode.server.model.model
 import ai.opencode.server.model.SessionActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,6 +81,40 @@ class HomeFeatureTests {
 
     private val savedServer = OpenCodeServer(url = "https://saved.example", username = "kit", password = "test")
     private val testServer = OpenCodeServer(url = "http://127.0.0.1:9", username = "opencode", password = "pw")
+
+    private fun stressConfig(model: OpenCodeModel) = StressTestConfig(
+        model = model.ref,
+        slots = 1,
+        contextTokens = 128,
+        cycles = 1,
+    )
+
+    private fun stressRun(id: String, status: StressTestStatus, config: StressTestConfig) = StressTestRun(
+        id = id,
+        status = status,
+        config = config,
+        createdAt = 1.0,
+        results = emptyList(),
+    )
+
+    private fun stressTestPage(
+        server: OpenCodeServer,
+        model: OpenCodeModel,
+        activeRun: StressTestRun? = null,
+    ): HomeFeature.State {
+        val settings = SettingsFeature.State(server = server, path = listOf(SettingsPage.StressTest))
+        val stressTest = StressTestFeature.State(server).copy(
+            models = listOf(model),
+            selectedModel = model.ref,
+            modelsReady = true,
+            activeRun = activeRun,
+            selectedRunID = activeRun?.id,
+            isVisible = true,
+        )
+        return HomeFeature.State(server, snapshot(emptyList()))
+            .copy(stressTest = stressTest)
+            .presentingSettings(settings)
+    }
 
     private fun testSession(
         id: String = "ses_1",
@@ -185,6 +224,123 @@ class HomeFeatureTests {
         store.send(Action.ServerEvent(OpenCodeServerEvent.ModelsChanged))
         store.receive(page(ModelVisibilityFeature.Action.ModelsLoaded(Result.success(full))))
         assertEquals(full.models, store.state.settings?.modelVisibility?.models)
+        h.skipInFlightEffects()
+    }
+
+    @Test
+    fun stressTestReadsAgainWhenTheServerChangesItsModels() = homeTest { h ->
+        var catalog = OpenCodeModelCatalog(emptyList(), null)
+        val updated = OpenCodeModelCatalog(
+            listOf(OpenCodeModel(modelID = "claude", providerID = "anthropic", name = "Claude")),
+            null,
+        )
+        val settings = SettingsFeature.State(
+            server = savedServer,
+            path = listOf(SettingsPage.StressTest),
+        )
+        val state = h.state {
+            HomeFeature.State(savedServer, snapshot(emptyList()))
+                .copy(stressTest = StressTestFeature.State(savedServer).copy(isVisible = true))
+                .presentingSettings(settings)
+        }
+        val store = h.store(state) {
+            this[Clock] = TestClock()
+            this[OpenCodeClient] = OpenCodeClient.testValue.copy(
+                modelCatalog = { _, _ -> catalog },
+                stressTestHistory = { emptyList() },
+            )
+        }
+        store.exhaustive = false
+
+        catalog = updated
+        store.send(Action.ServerEvent(OpenCodeServerEvent.ModelsChanged))
+        store.receive({
+            (it as? Action.StressTest)?.action is StressTestFeature.Action.ModelsLoaded
+        }, "Stress Test catalog reload")
+
+        assertEquals(updated.models, store.state.stressTest?.models)
+        assertTrue(store.state.stressTest?.modelsReady == true)
+
+        catalog = OpenCodeModelCatalog(
+            listOf(OpenCodeModel(modelID = "reconnected", providerID = "anthropic", name = "Reconnected")),
+            null,
+        )
+        store.send(Action.ServerEvent(OpenCodeServerEvent.Connected))
+        store.receive({
+            (it as? Action.StressTest)?.action is StressTestFeature.Action.ModelsLoaded
+        }, "Stress Test reconnect catalog reload")
+        assertEquals(catalog.models, store.state.stressTest?.models)
+        h.skipInFlightEffects()
+    }
+
+    @Test
+    fun closingSettingsKeepsAnInFlightStressTestStart() = homeTest { h ->
+        val model = OpenCodeModel(modelID = "model", providerID = "provider", name = "Model")
+        val config = stressConfig(model)
+        val started = stressRun("run-start", StressTestStatus.Running, config)
+        val gate = Gate()
+        val store = h.store(h.state { stressTestPage(savedServer, model) }) {
+            this[OpenCodeClient] = OpenCodeClient.testValue.copy(
+                modelCatalog = { _, _ -> OpenCodeModelCatalog(listOf(model), null) },
+                stressTestHistory = { emptyList() },
+                stressTestRun = { _, _ ->
+                    gate.await()
+                    started
+                },
+            )
+        }
+        store.exhaustive = false
+
+        store.send(Action.StressTest(StressTestFeature.Action.StartTapped))
+        assertTrue(store.state.stressTest?.isStarting == true)
+        store.send(Action.SettingsShownChanged(false))
+        store.skipReceivedActions()
+        assertNull(store.state.settings)
+        assertFalse(store.state.stressTest?.isVisible == true)
+
+        gate.yield()
+        store.receive({
+            (it as? Action.StressTest)?.action is StressTestFeature.Action.RunStarted
+        }, "Stress Test start completion")
+
+        assertEquals(started, store.state.stressTest?.activeRun)
+        assertNull(store.state.settings)
+        h.skipInFlightEffects()
+    }
+
+    @Test
+    fun closingSettingsReconcilesACompletedStressTestCancel() = homeTest { h ->
+        val model = OpenCodeModel(modelID = "model", providerID = "provider", name = "Model")
+        val config = stressConfig(model)
+        val running = stressRun("run-cancel", StressTestStatus.Running, config)
+        val terminal = running.copy(status = StressTestStatus.Cancelled, finishedAt = 2.0)
+        val gate = Gate()
+        val store = h.store(h.state { stressTestPage(savedServer, model, running) }) {
+            this[OpenCodeClient] = OpenCodeClient.testValue.copy(
+                modelCatalog = { _, _ -> OpenCodeModelCatalog(listOf(model), null) },
+                stressTestHistory = { emptyList() },
+                stressTestCancel = { _, _ -> gate.await() },
+                stressTestGet = { _, _ -> terminal },
+            )
+        }
+        store.exhaustive = false
+
+        store.send(Action.StressTest(StressTestFeature.Action.CancelTapped))
+        assertTrue(store.state.stressTest?.isCancelling == true)
+        store.send(Action.SettingsShownChanged(false))
+        assertNull(store.state.settings)
+
+        gate.yield()
+        store.receive({
+            (it as? Action.StressTest)?.action is StressTestFeature.Action.CancelFinished
+        }, "Stress Test cancel completion")
+        store.receive({
+            (it as? Action.StressTest)?.action is StressTestFeature.Action.RunUpdated
+        }, "Stress Test hidden reconciliation")
+
+        assertEquals(terminal, store.state.stressTest?.activeRun)
+        assertEquals(listOf(terminal), store.state.stressTest?.history)
+        assertFalse(store.state.stressTest?.hasRunningRun == true)
         h.skipInFlightEffects()
     }
 

@@ -392,7 +392,7 @@ private fun workingNow(server: HomeWidgetData.Server, session: Session, now: Lon
 @Composable
 private fun Mark() {
     Image(
-        provider = ImageProvider(R.drawable.ic_opencode_mark),
+        provider = ImageProvider(CoreR.drawable.ic_smi_mark),
         contentDescription = null,
         modifier = GlanceModifier.size(16.dp),
         colorFilter = ColorFilter.tint(homeWidgetColors.text),

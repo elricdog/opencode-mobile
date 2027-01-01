@@ -1,6 +1,7 @@
 package ai.opencode.core.sharing
 
 import ai.opencode.core.R
+import ai.opencode.core.files.PhoneFolderGrant
 import ai.opencode.core.strings.localized
 import androidx.annotation.StringRes
 import java.time.Instant
@@ -37,6 +38,8 @@ object SharedKeys {
      */
     val returnKeySends = SharedKey.appStorage("return-key-sends", false)
     val sendVoiceAsAudio = SharedKey.appStorage("send-voice-as-audio", false)
+    /** Settings › Sessions › Queue by Default: mid-run, a tap on Send queues instead of steering. Off by default. */
+    val queueByDefault = SharedKey.appStorage("queue-by-default", false)
 
     /** Settings › Sessions › Show Thinking: the transcript shows the model's thoughts. Off by default. */
     val showThinking = SharedKey.appStorage("show-thinking", false)
@@ -80,6 +83,9 @@ object SharedKeys {
     /** Your own xAI key for Grok Voice calls; never sent to the OpenCode server. */
     val xaiAPIKey = SharedKey.keychain<String?>("xai-api-key", null)
 
+    /** Your own ServerIA key for its OpenAI-compatible voice (STT/TTS); sent only to ServerIA, never to the OpenCode server. */
+    val serverAIAPIKey = SharedKey.keychain<String?>("serveria-api-key", null)
+
     /** The random key that owns this phone's uploaded voice calls; whoever has it can view them. Made on first upload. */
     val developerModeOwner = SharedKey.keychain<String?>("voice-call-upload-owner", null)
 
@@ -100,6 +106,13 @@ object SharedKeys {
 
     /** Phone-local, server-scoped (`serverID|sessionID`) like pins: hidden sessions leave the drawer's list but still turn up in search. */
     val hiddenSessionKeys = SharedKey.fileStorage<Set<String>>(FileDirectory.Documents, "hidden-sessions.json", emptySet())
+
+    /** User-granted phone folders, keyed by server and session; never server workspace paths. */
+    val phoneFolderGrants = SharedKey.fileStorage<Map<String, PhoneFolderGrant>>(
+        FileDirectory.Documents,
+        "phone-folder-grants.json",
+        emptyMap(),
+    )
 
     val initializedInboxServerIDs =
         SharedKey.fileStorage<Set<String>>(FileDirectory.Documents, "initialized-inbox-servers.json", emptySet())

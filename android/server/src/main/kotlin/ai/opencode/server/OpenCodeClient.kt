@@ -9,6 +9,14 @@ import ai.opencode.server.live.requestActiveSessionParents
 import ai.opencode.server.live.requestAgents
 import ai.opencode.server.live.requestArchiveSession
 import ai.opencode.server.live.requestArchivedSessions
+import ai.opencode.server.live.requestAutomations
+import ai.opencode.server.live.requestAutomation
+import ai.opencode.server.live.requestCreateAutomation
+import ai.opencode.server.live.requestUpdateAutomation
+import ai.opencode.server.live.requestPauseAutomation
+import ai.opencode.server.live.requestResumeAutomation
+import ai.opencode.server.live.requestRunAutomation
+import ai.opencode.server.live.requestDeleteAutomation
 import ai.opencode.server.live.requestAssistantReply
 import ai.opencode.server.live.requestCallMCPAppTool
 import ai.opencode.server.live.requestCancelForm
@@ -20,6 +28,7 @@ import ai.opencode.server.live.requestCompactSession
 import ai.opencode.server.live.requestCompleteIntegrationOAuth
 import ai.opencode.server.live.requestConnectIntegrationKey
 import ai.opencode.server.live.requestContextUsage
+import ai.opencode.server.live.requestCreateDirectory
 import ai.opencode.server.live.requestCreateSession
 import ai.opencode.server.live.requestDeleteSession
 import ai.opencode.server.live.requestExportSession
@@ -29,6 +38,7 @@ import ai.opencode.server.live.requestForkSession
 import ai.opencode.server.live.requestGetSession
 import ai.opencode.server.live.requestHealth
 import ai.opencode.server.live.requestHistoryPage
+import ai.opencode.server.live.requestPromptPage
 import ai.opencode.server.live.requestHomeAttentionSharingWindows
 import ai.opencode.server.live.requestHomeSnapshotSharingWindows
 import ai.opencode.server.live.requestIntegrationOAuthStatus
@@ -36,6 +46,9 @@ import ai.opencode.server.live.requestIntegrations
 import ai.opencode.server.live.requestInterrupt
 import ai.opencode.server.live.requestIsSessionActive
 import ai.opencode.server.live.requestListDirectory
+import ai.opencode.server.live.requestListDirectoryScoped
+import ai.opencode.server.live.requestLocation
+import ai.opencode.server.live.requestFileBytes
 import ai.opencode.server.live.requestMCPAppResource
 import ai.opencode.server.live.requestMarkdownImage
 import ai.opencode.server.live.requestMentionSessions
@@ -47,6 +60,7 @@ import ai.opencode.server.live.requestPendingInputs
 import ai.opencode.server.live.requestPrimaryAgents
 import ai.opencode.server.live.requestRedeemPairing
 import ai.opencode.server.live.requestRenameSession
+import ai.opencode.server.live.requestUpdateSessionMetadata
 import ai.opencode.server.live.requestReplyForm
 import ai.opencode.server.live.requestMutedPushSessions
 import ai.opencode.server.live.requestOffersPush
@@ -65,6 +79,8 @@ import ai.opencode.server.live.requestServerCapabilities
 import ai.opencode.server.live.requestSessionFamily
 import ai.opencode.server.live.requestSetMCPConnected
 import ai.opencode.server.live.requestSetPendingInputDelivery
+import ai.opencode.server.live.requestSetQueuePaused
+import ai.opencode.server.live.requestUpdatePendingInput
 import ai.opencode.server.live.requestSetPushSessionMuted
 import ai.opencode.server.live.requestShell
 import ai.opencode.server.live.requestShellOutput
@@ -76,9 +92,14 @@ import ai.opencode.server.live.requestStopShell
 import ai.opencode.server.live.requestRunningJobs
 import ai.opencode.server.live.requestCancelJob
 import ai.opencode.server.live.requestGenerate
+import ai.opencode.server.live.requestTranscribe
 import ai.opencode.server.live.requestGoal
 import ai.opencode.server.live.requestSwitchAgent
 import ai.opencode.server.live.requestSwitchModel
+import ai.opencode.server.live.requestStressTestCancel
+import ai.opencode.server.live.requestStressTestGet
+import ai.opencode.server.live.requestStressTestHistory
+import ai.opencode.server.live.requestStressTestRun
 import ai.opencode.server.live.requestTranscript
 import ai.opencode.server.live.requestUnarchiveSession
 import ai.opencode.server.live.requestViewSession
@@ -91,7 +112,11 @@ import ai.opencode.server.model.OpenCodeAutocompleteCommand
 import ai.opencode.server.model.OpenCodeAutocompleteFile
 import ai.opencode.server.model.OpenCodeAutocompleteMentions
 import ai.opencode.server.model.OpenCodeAutocompleteSkill
+import ai.opencode.server.model.OpenCodeAutomation
+import ai.opencode.server.model.OpenCodeAutomationCreateInput
+import ai.opencode.server.model.OpenCodeAutomationUpdateInput
 import ai.opencode.server.model.OpenCodeContextReading
+import ai.opencode.server.model.OpenCodeJSONValue
 import ai.opencode.server.model.OpenCodeDelivery
 import ai.opencode.server.model.OpenCodeDirectoryListing
 import ai.opencode.server.model.OpenCodeFileReference
@@ -106,12 +131,15 @@ import ai.opencode.server.model.OpenCodeOutgoingAttachment
 import ai.opencode.server.model.OpenCodePendingInput
 import ai.opencode.server.model.OpenCodePendingRequests
 import ai.opencode.server.model.OpenCodePermissionReply
+import ai.opencode.server.model.OpenCodeProject
 import ai.opencode.server.model.OpenCodeRunMessagesPage
 import ai.opencode.server.model.OpenCodeServerCapabilities
 import ai.opencode.server.model.OpenCodeSession
 import ai.opencode.server.model.OpenCodeSessionPage
 import ai.opencode.server.model.OpenCodeSessionPageRequest
 import ai.opencode.server.model.OpenCodeSessionFamily
+import ai.opencode.server.model.StressTestConfig
+import ai.opencode.server.model.StressTestRun
 import ai.opencode.server.model.OpenCodeShell
 import ai.opencode.server.model.OpenCodeGoal
 import ai.opencode.server.model.OpenCodeJob
@@ -186,6 +214,12 @@ data class OpenCodeClient(
     val interrupt: suspend (server: OpenCodeServer, sessionID: String) -> Boolean,
     /** `id`, when given, names the session: creating it again returns the same one. */
     val createSession: suspend (server: OpenCodeServer, directory: String, id: String?) -> OpenCodeSession,
+    /** Creates one directory inside [parent] and returns its absolute path. */
+    val createDirectory: suspend (server: OpenCodeServer, directory: String?, parent: String, name: String) -> String =
+        { _, _, _, _ -> error("createDirectory is not stubbed") },
+    /** Resolves and registers the project for a server directory. */
+    val resolveLocation: suspend (server: OpenCodeServer, directory: String) -> OpenCodeProject =
+        { _, _ -> error("resolveLocation is not stubbed") },
     val deleteSession: suspend (server: OpenCodeServer, sessionID: String) -> Unit,
     val sessionFamily: suspend (server: OpenCodeServer, root: OpenCodeSession) -> OpenCodeSessionFamily,
     val modelCatalog: suspend (server: OpenCodeServer, directory: String?) -> OpenCodeModelCatalog,
@@ -196,6 +230,10 @@ data class OpenCodeClient(
     val pendingInputs: suspend (server: OpenCodeServer, sessionID: String) -> List<OpenCodePendingInput>,
     /** Moves an undelivered message between steering and queued delivery. */
     val setPendingInputDelivery: suspend (server: OpenCodeServer, sessionID: String, inputID: String, delivery: OpenCodeDelivery) -> Unit,
+    /** Parks an undelivered message at the queue's head, or releases it; releasing wakes execution on the server. */
+    val setPendingInputPaused: suspend (server: OpenCodeServer, sessionID: String, inputID: String, paused: Boolean) -> Unit,
+    /** Parks the session's queued prompts at their head, or releases them. */
+    val setQueuePaused: suspend (server: OpenCodeServer, sessionID: String, paused: Boolean) -> Unit,
     /** Withdraws an undelivered message. Already delivered items are a no-op. */
     val cancelPendingInput: suspend (server: OpenCodeServer, sessionID: String, inputID: String) -> Unit,
     /** `message` tells the agent what to do instead; with one, a denial lets it continue. */
@@ -224,6 +262,8 @@ data class OpenCodeClient(
     /** Reads the session's newest messages for the context the last reply filled. */
     val contextUsage: suspend (server: OpenCodeServer, sessionID: String) -> OpenCodeContextReading,
     val renameSession: suspend (server: OpenCodeServer, sessionID: String, title: String) -> Unit,
+    /** Writes the session's metadata (the notepad rides under its `notepad` key), as the desktop's does. */
+    val updateSessionMetadata: suspend (server: OpenCodeServer, sessionID: String, metadata: Map<String, OpenCodeJSONValue>) -> Unit,
     /** Moves the session to another folder on the computer (`POST …/move`), at once when its own folder is gone. */
     val moveSession: suspend (server: OpenCodeServer, sessionID: String, directory: String) -> Unit,
     /** Archives the session (`PATCH {archived: true}`), as the desktop Inbox does. */
@@ -243,6 +283,8 @@ data class OpenCodeClient(
     /** The `SessionTransfer` JSON body (`{"data": {"info", "messages"}}`). */
     val exportSession: suspend (server: OpenCodeServer, sessionID: String) -> ByteArray,
     val historyPage: suspend (server: OpenCodeServer, sessionID: String, cursor: String?) -> OpenCodeTranscriptPage,
+    /** Like [historyPage], with only the prompts. */
+    val promptPage: suspend (server: OpenCodeServer, sessionID: String, cursor: String?) -> OpenCodeTranscriptPage,
     /** Settings › Developer › Server Details: MCP servers, skills, and sign-ins for the server's own location. */
     val serverCapabilities: suspend (server: OpenCodeServer) -> OpenCodeServerCapabilities,
     val setMCPConnected: suspend (server: OpenCodeServer, name: String, connected: Boolean) -> Unit,
@@ -291,6 +333,15 @@ data class OpenCodeClient(
         mentions: OpenCodeAutocompleteMentions,
         delivery: OpenCodeDelivery,
     ) -> Unit,
+    /** Server-side automations, optionally filtered by directory or creating session. */
+    val automations: suspend (server: OpenCodeServer, directory: String?, sessionID: String?) -> List<OpenCodeAutomation>,
+    val automation: suspend (server: OpenCodeServer, automationID: String) -> OpenCodeAutomation,
+    val createAutomation: suspend (server: OpenCodeServer, input: OpenCodeAutomationCreateInput) -> OpenCodeAutomation,
+    val updateAutomation: suspend (server: OpenCodeServer, automationID: String, input: OpenCodeAutomationUpdateInput) -> OpenCodeAutomation,
+    val pauseAutomation: suspend (server: OpenCodeServer, automationID: String) -> OpenCodeAutomation,
+    val resumeAutomation: suspend (server: OpenCodeServer, automationID: String) -> OpenCodeAutomation,
+    val runAutomation: suspend (server: OpenCodeServer, automationID: String) -> OpenCodeAutomation,
+    val deleteAutomation: suspend (server: OpenCodeServer, automationID: String) -> Unit,
     /** Previously fetched Markdown image bytes for a [markdownImageCacheKey], if cached in memory. */
     val cachedMarkdownImage: (cacheKey: String) -> ByteArray?,
     /** Decodes a `data:image/` URL or fetches and caches a Markdown image's bytes from `server`. */
@@ -325,6 +376,24 @@ data class OpenCodeClient(
      * (`PUT` or `DELETE /api/experimental/push/device/:deviceID/session/:sessionID`).
      */
     val setPushSessionMuted: suspend (server: OpenCodeServer, deviceID: String, sessionID: String, muted: Boolean) -> Unit,
+    /**
+     * Transcribes recorded audio through the server's transcription model
+     * (`POST /api/experimental/generate/transcription`), as the desktop composer's dictation does.
+     * `audio` is the recording's bytes and `mime` its type (`audio/wav`, `audio/webm`, …); the
+     * server holds the provider credential, so none travels with the phone.
+     */
+    val transcribe: suspend (server: OpenCodeServer, model: OpenCodeModelRef, audio: ByteArray, mime: String) -> String,
+    /** Starts a server-side stress test; the phone only configures and displays its state. */
+    val stressTestRun: suspend (server: OpenCodeServer, config: StressTestConfig) -> StressTestRun,
+    val stressTestGet: suspend (server: OpenCodeServer, id: String) -> StressTestRun,
+    val stressTestCancel: suspend (server: OpenCodeServer, id: String) -> Unit,
+    val stressTestHistory: suspend (server: OpenCodeServer) -> List<StressTestRun>,
+    /** Lists files and folders inside one session location without changing the project picker's API. */
+    val listDirectoryScoped: suspend (server: OpenCodeServer, directory: String, path: String?) -> OpenCodeDirectoryListing =
+        { _, _, _ -> error("listDirectoryScoped is not stubbed") },
+    /** One workspace file below [directory], through the authenticated confined reader. */
+    val readFileBytes: suspend (server: OpenCodeServer, directory: String, relativePath: String) -> ByteArray =
+        { _, _, _ -> error("readFileBytes is not stubbed") },
 ) {
     companion object Key : DependencyKey<OpenCodeClient> {
         /** The cache key [cachedMarkdownImage] takes for a Markdown image on `server`. */
@@ -359,6 +428,8 @@ data class OpenCodeClient(
             runMessages = ::requestRunMessages,
             interrupt = ::requestInterrupt,
             createSession = ::requestCreateSession,
+            createDirectory = ::requestCreateDirectory,
+            resolveLocation = ::requestLocation,
             deleteSession = ::requestDeleteSession,
             sessionFamily = ::requestSessionFamily,
             modelCatalog = ::requestModelCatalog,
@@ -367,6 +438,8 @@ data class OpenCodeClient(
             familyPendingRequests = ::requestFamilyPendingRequests,
             pendingInputs = ::requestPendingInputs,
             setPendingInputDelivery = ::requestSetPendingInputDelivery,
+            setPendingInputPaused = { server, sessionID, inputID, paused -> requestUpdatePendingInput(server, sessionID, inputID, paused = paused) },
+            setQueuePaused = ::requestSetQueuePaused,
             cancelPendingInput = ::requestCancelPendingInput,
             replyPermission = ::requestReplyPermission,
             replyForm = ::requestReplyForm,
@@ -384,6 +457,7 @@ data class OpenCodeClient(
             viewSession = ::requestViewSession,
             contextUsage = ::requestContextUsage,
             renameSession = ::requestRenameSession,
+            updateSessionMetadata = ::requestUpdateSessionMetadata,
             moveSession = ::requestMoveSession,
             archiveSession = ::requestArchiveSession,
             unarchiveSession = ::requestUnarchiveSession,
@@ -394,6 +468,7 @@ data class OpenCodeClient(
             forkSession = ::requestForkSession,
             exportSession = ::requestExportSession,
             historyPage = ::requestHistoryPage,
+            promptPage = ::requestPromptPage,
             serverCapabilities = ::requestServerCapabilities,
             setMCPConnected = ::requestSetMCPConnected,
             mcpAppResource = ::requestMCPAppResource,
@@ -420,6 +495,14 @@ data class OpenCodeClient(
             findFiles = ::requestFindFiles,
             mentionSessions = ::requestMentionSessions,
             sendCommand = ::requestSendCommand,
+            automations = ::requestAutomations,
+            automation = ::requestAutomation,
+            createAutomation = ::requestCreateAutomation,
+            updateAutomation = ::requestUpdateAutomation,
+            pauseAutomation = ::requestPauseAutomation,
+            resumeAutomation = ::requestResumeAutomation,
+            runAutomation = ::requestRunAutomation,
+            deleteAutomation = ::requestDeleteAutomation,
             cachedMarkdownImage = { dependency(MarkdownImageCache).image("markdown:$it") },
             markdownImage = { server, directory, source, fallback -> requestMarkdownImage(server, directory, source, fallback) },
             events = ::subscribeEventsSharingWindows,
@@ -428,6 +511,13 @@ data class OpenCodeClient(
             offersPush = ::requestOffersPush,
             mutedPushSessions = ::requestMutedPushSessions,
             setPushSessionMuted = ::requestSetPushSessionMuted,
+            transcribe = ::requestTranscribe,
+            stressTestRun = ::requestStressTestRun,
+            stressTestGet = ::requestStressTestGet,
+            stressTestCancel = ::requestStressTestCancel,
+            stressTestHistory = ::requestStressTestHistory,
+            listDirectoryScoped = ::requestListDirectoryScoped,
+            readFileBytes = ::requestFileBytes,
         )
 
         /**
@@ -457,6 +547,8 @@ data class OpenCodeClient(
                     runMessages = { _, _, _ -> unimplemented("runMessages") },
                     interrupt = { _, _ -> unimplemented("interrupt") },
                     createSession = { _, _, _ -> unimplemented("createSession") },
+                    createDirectory = { _, _, _, _ -> unimplemented("createDirectory") },
+                    resolveLocation = { _, _ -> unimplemented("resolveLocation") },
                     deleteSession = { _, _ -> unimplemented("deleteSession") },
                     sessionFamily = { _, _ -> unimplemented("sessionFamily") },
                     modelCatalog = { _, _ -> unimplemented("modelCatalog") },
@@ -465,6 +557,8 @@ data class OpenCodeClient(
                     familyPendingRequests = { _, _, _ -> unimplemented("familyPendingRequests") },
                     pendingInputs = { _, _ -> unimplemented("pendingInputs") },
                     setPendingInputDelivery = { _, _, _, _ -> unimplemented("setPendingInputDelivery") },
+                    setPendingInputPaused = { _, _, _, _ -> unimplemented("setPendingInputPaused") },
+                    setQueuePaused = { _, _, _ -> unimplemented("setQueuePaused") },
                     cancelPendingInput = { _, _, _ -> unimplemented("cancelPendingInput") },
                     replyPermission = { _, _, _, _, _ -> unimplemented("replyPermission") },
                     replyForm = { _, _, _, _ -> unimplemented("replyForm") },
@@ -482,6 +576,7 @@ data class OpenCodeClient(
                     viewSession = { _, _, _ -> unimplemented("viewSession") },
                     contextUsage = { _, _ -> OpenCodeContextReading.Inconclusive },
                     renameSession = { _, _, _ -> unimplemented("renameSession") },
+                    updateSessionMetadata = { _, _, _ -> unimplemented("updateSessionMetadata") },
                     moveSession = { _, _, _ -> throw OpenCodeClientError("Unstubbed") },
                     archiveSession = { _, _ -> unimplemented("archiveSession") },
                     unarchiveSession = { _, _ -> unimplemented("unarchiveSession") },
@@ -492,6 +587,7 @@ data class OpenCodeClient(
                     forkSession = { _, _ -> unimplemented("forkSession") },
                     exportSession = { _, _ -> unimplemented("exportSession") },
                     historyPage = { _, _, _ -> unimplemented("historyPage") },
+                    promptPage = { _, _, _ -> unimplemented("promptPage") },
                     serverCapabilities = { OpenCodeServerCapabilities.empty },
                     setMCPConnected = { _, _, _ -> },
                     mcpAppResource = { _, _, _, _, _ -> unimplemented("mcpAppResource") },
@@ -518,6 +614,14 @@ data class OpenCodeClient(
                     findFiles = { _, _, _, _ -> emptyList() },
                     mentionSessions = { _, _, _ -> emptyList() },
                     sendCommand = { _, _, _, _, _, _ -> },
+                    automations = { _, _, _ -> emptyList() },
+                    automation = { _, _ -> unimplemented("automation") },
+                    createAutomation = { _, _ -> unimplemented("createAutomation") },
+                    updateAutomation = { _, _, _ -> unimplemented("updateAutomation") },
+                    pauseAutomation = { _, _ -> unimplemented("pauseAutomation") },
+                    resumeAutomation = { _, _ -> unimplemented("resumeAutomation") },
+                    runAutomation = { _, _ -> unimplemented("runAutomation") },
+                    deleteAutomation = { _, _ -> },
                     cachedMarkdownImage = { images.image("markdown:$it") },
                     markdownImage = { server, directory, source, fallback -> requestMarkdownImage(server, directory, source, fallback, images) },
                     events = { unimplemented("events") },
@@ -526,6 +630,11 @@ data class OpenCodeClient(
                     offersPush = { unimplemented("offersPush") },
                     mutedPushSessions = { _, _ -> unimplemented("mutedPushSessions") },
                     setPushSessionMuted = { _, _, _, _ -> unimplemented("setPushSessionMuted") },
+                    transcribe = { _, _, _, _ -> unimplemented("transcribe") },
+                    stressTestRun = { _, _ -> unimplemented("stressTestRun") },
+                    stressTestGet = { _, _ -> unimplemented("stressTestGet") },
+                    stressTestCancel = { _, _ -> },
+                    stressTestHistory = { _ -> emptyList() },
                 )
             }
 

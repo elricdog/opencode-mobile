@@ -51,6 +51,8 @@ internal class TranscriptListScroller(
 
     private var glide: Job? = null
 
+    private var placingRow = false
+
     val isAtEnd: Boolean get() = !state.canScrollBackward
 
     val isFollowing: Boolean get() = isAtEnd && !selectionHoldsEnd && !userDetached && !state.isScrollInProgress && borrowed == null
@@ -262,7 +264,7 @@ internal class TranscriptListScroller(
         }
         val viewportSame = viewportHeight == previousViewportHeight && info.beforeContentPadding == previousBeforePadding
         val browsing = !isAtEnd || userDetached || selectionHoldsEnd
-        val shouldHold = browsing && !glidingToEnd && !restoring && resizeHold?.isActive != true && toggle == null && viewportSame
+        val shouldHold = browsing && !placingRow && !glidingToEnd && !restoring && resizeHold?.isActive != true && toggle == null && viewportSame
 
         if (shouldHold && !correcting) {
             if (!state.isScrollInProgress) {
@@ -408,6 +410,33 @@ internal class TranscriptListScroller(
 
     private fun visualTop(info: LazyListLayoutInfo, item: LazyListItemInfo): Int =
         info.viewportSize.height - info.beforeContentPadding - item.offset - item.size
+
+    /** Cuts to the row with [key], its top under the header, or as near as the list's end allows. */
+    suspend fun showAtTop(key: Any) {
+        if (selection.isSelected) selection.clear()
+        cancelBorrowedDrag()
+        glide?.cancel()
+        resizeHold?.cancel()
+        resizeHold = null
+        selectionHoldsEnd = false
+        holdsEarlierHistory = true
+        userDetached = true
+        // The reading anchor would otherwise pull the list back to the rows it just left.
+        placingRow = true
+        try {
+            repeat(PLACE_FRAMES) {
+                val index = keys().indexOf(key)
+                if (index < 0) return
+                // Only a row that has been laid out has a height to align by.
+                val row = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
+                state.scrollToItem(index, if (row == null) 0 else row.size - visibleHeight())
+                withFrameNanos { }
+            }
+        } finally {
+            placingRow = false
+            if (isAtEnd) userDetached = false
+        }
+    }
 
     fun showRowTop(index: Int): Job = scope.launch {
         holdsEarlierHistory = true
@@ -565,6 +594,8 @@ internal class TranscriptListScroller(
         val JUMP_EASING = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
         const val JUMP_LIMIT_SECONDS = 1.5
+
+        const val PLACE_FRAMES = 4
 
         const val RESIZE_START_MILLIS = 100L
         const val SETTLED_FRAMES = 3

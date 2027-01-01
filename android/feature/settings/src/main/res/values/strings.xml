@@ -32,6 +32,87 @@
     </plurals>
 
 
+    <!-- Automations -->
+    <string name="settings_automations_title">Automations</string>
+    <string name="settings_automations_new">New Automation</string>
+    <string name="settings_automations_edit">Edit Automation</string>
+    <string name="settings_automations_create">Create Automation</string>
+    <string name="settings_automations_save">Save Changes</string>
+    <string name="settings_automations_search_placeholder">Search Automations</string>
+    <string name="settings_automations_no_results">No Matching Automations</string>
+    <string name="settings_automations_empty_title">No Automations</string>
+    <string name="settings_automations_empty_description">Create a timer that sends a prompt to one of your sessions.</string>
+    <string name="settings_automations_load_failed">Couldn’t Load Automations</string>
+    <string name="settings_automations_status">Status</string>
+    <string name="settings_automations_status_active">Active</string>
+    <string name="settings_automations_status_paused">Paused</string>
+    <string name="settings_automations_status_done">Done</string>
+    <string name="settings_automations_trigger">When It Runs</string>
+    <string name="settings_automations_trigger_at">Once: %1$s</string>
+    <string name="settings_automations_trigger_every">Every: %1$s</string>
+    <string name="settings_automations_trigger_cron">Cron: %1$s</string>
+    <string name="settings_automations_trigger_event">Event %2$s from %1$s</string>
+    <string name="settings_automations_next_run">Next: %1$s</string>
+    <string name="settings_automations_next_run_title">Next Run</string>
+    <string name="settings_automations_directory">Directory</string>
+    <string name="settings_automations_directory_unknown">Choose a session to set the directory</string>
+    <string name="settings_automations_target">Target Session</string>
+    <string name="settings_automations_subagent">Subagent</string>
+    <string name="settings_automations_model">Model</string>
+    <string name="settings_automations_action">Action</string>
+    <string name="settings_automations_code">Code</string>
+    <string name="settings_automations_command">Command</string>
+    <string name="settings_automations_arguments">Arguments</string>
+    <string name="settings_automations_event_arguments">Event Arguments</string>
+    <string name="settings_automations_prompt">Prompt</string>
+    <string name="settings_automations_last_output">Last Output</string>
+    <string name="settings_automations_running">Running</string>
+    <string name="settings_automations_running_yes">Yes</string>
+    <string name="settings_automations_running_no">No</string>
+    <string name="settings_automations_last_outcome">Last Outcome</string>
+    <string name="settings_automations_outcome_fired">Fired</string>
+    <string name="settings_automations_outcome_late">Late</string>
+    <string name="settings_automations_outcome_skipped">Skipped</string>
+    <string name="settings_automations_outcome_disabled">Disabled</string>
+    <string name="settings_automations_outcome_failed">Failed</string>
+    <string name="settings_automations_outcome_expired">Expired</string>
+    <string name="settings_automations_pause">Pause</string>
+    <string name="settings_automations_resume">Resume</string>
+    <string name="settings_automations_run_now">Run Now</string>
+    <string name="settings_automations_read_only">This automation type is read-only here. Manage it from the desktop app.</string>
+    <string name="settings_automations_trigger_type_at">Once</string>
+    <string name="settings_automations_trigger_type_every">Every</string>
+    <string name="settings_automations_trigger_type_cron">Cron</string>
+    <string name="settings_automations_name">Name</string>
+    <string name="settings_automations_trigger_at_value">Date/time or “in 10 minutes”</string>
+    <string name="settings_automations_trigger_every_value">Interval (for example “1 hour”)</string>
+    <string name="settings_automations_trigger_cron_value">Cron expression</string>
+    <string name="settings_automations_timezone">Time Zone</string>
+    <string name="settings_automations_timezone_placeholder">Server Default</string>
+    <string name="settings_automations_timezone_footer">Leave blank to use the server’s configured time zone.</string>
+    <string name="settings_automations_expires">Expires</string>
+    <string name="settings_automations_expires_placeholder">Optional, for example “in 8 hours”</string>
+    <string name="settings_automations_expires_footer">Leave blank for no expiry. Clearing an existing expiry removes it.</string>
+    <string name="settings_automations_sessions_loading">Loading sessions…</string>
+    <string name="settings_automations_select_session">Select a Session</string>
+    <string name="settings_automations_session_search_placeholder">Search Sessions</string>
+    <string name="settings_automations_no_sessions">No sessions are available in this project.</string>
+    <string name="settings_automations_run_title">Run %1$s Now?</string>
+    <string name="settings_automations_run_description">This sends the prompt to the target session now. The schedule stays unchanged.</string>
+    <string name="settings_automations_delete_title">Delete %1$s?</string>
+    <string name="settings_automations_delete_description">This permanently removes the automation and its schedule.</string>
+    <string name="settings_automations_error_name">Enter a name.</string>
+    <string name="settings_automations_error_trigger">Enter when the automation should run.</string>
+    <string name="settings_automations_error_prompt">Enter the prompt to send.</string>
+    <string name="settings_automations_error_session">Choose a target session.</string>
+    <string name="settings_automations_error_directory">Choose a session in the automation’s directory.</string>
+    <string name="settings_automations_error_timezone">Enter a valid IANA time zone, such as Europe/Madrid.</string>
+    <string name="settings_automations_error_expires">Enter a valid expiry, such as “in 8 hours” or an ISO date/time.</string>
+    <string name="settings_automations_error_generic">The request couldn’t be completed.</string>
+    <string name="settings_automations_uncertain_title">Couldn’t Confirm the Result</string>
+    <string name="settings_automations_uncertain_description">The server may have received the request. Review the automations before trying again.</string>
+    <string name="settings_automations_review_complete">I’ve Reviewed the Server State</string>
+
     <!-- Models -->
     <string name="settings_models_title">Models</string>
     <string name="settings_models_mode_hide">Hide</string>
@@ -68,6 +149,8 @@
     <string name="settings_sessions_return_key_sends">Return Key Sends</string>
     <string name="settings_sessions_dictation">Dictation</string>
     <string name="settings_sessions_send_voice_as_audio">Send Voice as Audio</string>
+    <string name="settings_sessions_queue_by_default">Queue by Default</string>
+    <string name="settings_sessions_queue_by_default_footer">While the agent is working, tap Send to queue the message; touch and hold to choose Steer or Queue. Turn off to steer on tap.</string>
     <string name="settings_sessions_audio_footer">Compatible models hear your recording. Stop before sending to edit the text instead.</string>
     <string name="settings_sessions_transcript_header">Transcript</string>
     <string name="settings_sessions_verbosity">Verbosity</string>
@@ -248,6 +331,13 @@
     <string name="settings_voice_key_missing">Missing</string>
     <string name="settings_voice_preview_disabled_hint">Add your %1$s key to preview voices</string>
 
+    <!-- Voice > ServerIA (dictation STT and read-aloud TTS) -->
+    <string name="settings_voice_serveria_header">ServerIA</string>
+    <string name="settings_voice_serveria_footer">Dictation and reading replies aloud use ServerIA’s voice.</string>
+    <string name="settings_voice_serveria_key_row">ServerIA Key</string>
+    <string name="settings_voice_serveria_edit_key_label">Edit your ServerIA key</string>
+    <string name="settings_voice_serveria_key_placeholder">ServerIA API key</string>
+
     <!-- Voice › Voice Picker -->
     <string name="settings_voice_picker_add_key_footer">Add your %1$s key to preview voices.</string>
     <string name="settings_voice_picker_unavailable_footer">%1$s isn’t available on %2$s, so calls use %3$s.</string>
@@ -262,6 +352,14 @@
     <string name="settings_developer_title">Developer</string>
     <string name="settings_app_version">Version %1$s (%2$s)</string>
     <string name="settings_app_version_commit">Version %1$s (%2$s) · %3$s</string>
+    <string name="settings_update_available">Update to %1$s</string>
+    <string name="settings_update_downloading">Downloading update… %1$d%%</string>
+    <string name="settings_update_failed">Couldn’t download the update (%1$s). Try again</string>
+    <string name="settings_update_permission_needed">Allow installing apps in Android settings, then try again</string>
+    <string name="settings_startup_update_title">Update available</string>
+    <string name="settings_startup_update_message">Version %1$s is available. Do you want to update now?</string>
+    <string name="settings_startup_update_now">Update</string>
+    <string name="settings_startup_update_later">Not now</string>
 
 
     <!-- Connection card -->
@@ -325,4 +423,34 @@
     <string name="settings_pairing_point_camera">Point your camera at the QR code</string>
     <string name="settings_pairing_paste_link">Paste Pairing Link</string>
     <string name="settings_pairing_computer_hint">On your computer, open OpenCode’s Settings → Pairing, or run %1$s in a terminal.</string>
+    <!-- SMIOpenCode fork: What's New entries for the fork's releases (1.1.4-1.1.9). -->
+    <string name="settings_whatsnew_entry_in_app_updates_title">Updates From Settings</string>
+    <string name="settings_whatsnew_entry_in_app_updates_summary">When a newer SMIOpenCode release is out, a row appears under the version in Settings; tap it to download and install.</string>
+    <string name="settings_whatsnew_entry_in_app_updates_detail_1">The check runs when you open Settings, and stays quiet when you\'re offline.</string>
+    <string name="settings_whatsnew_entry_in_app_updates_detail_2">The row shows the download\'s progress, then Android\'s installer takes over with its usual confirmation.</string>
+    <string name="settings_whatsnew_entry_in_app_updates_example">Open Settings and, under the version, tap “Update to …\u201d.</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_title">Pause and Reorder Queued Messages</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_summary">The queued-messages sheet now pauses or resumes the whole queue, each message on its own, and reorders them by dragging.</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_detail_1">Drag a row\'s handle, or use Move up, Move down and Move to top from its menu.</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_detail_2">Reordering only rewrites what changed; a queue edited elsewhere is refused instead of scrambled.</string>
+    <string name="settings_whatsnew_entry_pause_and_reorder_queue_example">Send two messages while the agent works, then drag the second above the first.</string>
+    <string name="settings_whatsnew_entry_smi_mark_icons_title">The SMIOpenCode Mark Everywhere</string>
+    <string name="settings_whatsnew_entry_smi_mark_icons_summary">Notifications, widgets and the connection screen now wear the SMIOpenCode mark instead of the upstream glyph.</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_title">Dictate Through ServerIA</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_summary">Dictation can transcribe with ServerIA\'s Whisper instead of the device\'s, with toasts while it processes.</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_detail_1">Add your ServerIA key in Settings &gt; Voice to use it.</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_detail_2">Each recording shows a toast while it transcribes and when the text lands.</string>
+    <string name="settings_whatsnew_entry_serveria_dictation_example">Dictate a message and watch the text arrive with its toasts.</string>
+    <string name="settings_whatsnew_entry_remote_automations_title">Remote Automations</string>
+    <string name="settings_whatsnew_entry_remote_automations_summary">An experimental Settings screen manages the server\'s automations: create, edit, pause, resume, run and delete temporary prompt automations.</string>
+    <string name="settings_whatsnew_entry_remote_automations_detail_1">Off by default; turn it on under Settings &gt; Experimental to get its row in Settings.</string>
+    <string name="settings_whatsnew_entry_remote_automations_detail_2">Edits apply once and read back after ambiguous results; Shell, Code Mode and event triggers stay read-only.</string>
+    <string name="settings_whatsnew_entry_remote_automations_example">Turn it on, open Automations and pause one.</string>
+    <string name="settings_whatsnew_entry_catalan_and_spanish_title">Catalan and Spanish</string>
+    <string name="settings_whatsnew_entry_catalan_and_spanish_summary">The app\'s strings are now complete in Catalan and Spanish; they follow your system language.</string>
+    <string name="settings_whatsnew_entry_session_files_title">Session Files</string>
+    <string name="settings_whatsnew_entry_session_files_summary">Browse files from the session’s server workspace or a folder you grant on this phone. HTML opens in an isolated preview; other files use their native viewer or an external app.</string>
+    <string name="settings_whatsnew_entry_session_files_detail_1">Server files stay authenticated and confined to the session’s project directory.</string>
+    <string name="settings_whatsnew_entry_session_files_detail_2">Phone access requires your permission, and HTML scripts and resources stay inside the sandbox.</string>
+    <string name="settings_whatsnew_entry_session_files_example">Open a session’s Files sheet, choose Server or Phone, and tap a document</string>
 </resources>

@@ -400,7 +400,14 @@ private fun SessionFeature.pendingInputsResponse(sessionID: String, fetched: Lis
         val index = queued.indexOfFirst { it.id == id }
         if (index >= 0) queued = queued.toMutableList().also { it[index] = it[index].copy(delivery = delivery) }
     }
-    next = next.copy(queuedInputs = queued, deliveryOverrides = overrides)
+    // A pause changed here holds the same way.
+    var pausedOv = next.pausedOverrides
+    for ((id, paused) in next.pausedOverrides) {
+        if (byID[id]?.paused == paused) pausedOv = pausedOv - id
+        val index = queued.indexOfFirst { it.id == id }
+        if (index >= 0) queued = queued.toMutableList().also { it[index] = it[index].copy(paused = paused) }
+    }
+    next = next.copy(queuedInputs = queued, deliveryOverrides = overrides, pausedOverrides = pausedOv)
     // Only queued prompts may be overtaken by later steering prompts.
     for (input in userInputs) {
         if (input.delivery == OpenCodeDelivery.Steer) next = recordSteeringPredecessor(input.id, next)

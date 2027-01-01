@@ -687,6 +687,10 @@ fun SessionComposer(
             // A call's delegation shows the voice agent's words, as the transcript does.
             displayText = { ai.opencode.feature.transcript.user.VoiceHandoff.parse(it)?.displayText ?: it },
             server = store.state.server,
+            queuePaused = store.state.session?.queuePaused == true,
+            onToggleQueuePause = { store.send(Action.QueuePauseTapped(store.state.session?.queuePaused != true)) },
+            onToggleItemPause = { id, paused -> store.send(Action.PendingInputPausedTapped(id, paused)) },
+            onMove = { id, toIndex -> store.send(Action.QueueRowMoved(id, toIndex)) },
         )
     }
 }

@@ -39,6 +39,8 @@ data class OpenCodeClientError(
     val transportException: String? = null,
     /** The request this answered was already settled, or is gone, on the server: trying again can't help. */
     val requestSettled: Boolean = false,
+    /** A response arrived, but its body could not be decoded into the expected contract. */
+    val serverResponseReceived: Boolean = false,
 ) : Exception(message) {
 
     /**
@@ -59,12 +61,12 @@ data class OpenCodeClientError(
 
     /**
      * The request may have been carried out though no success came back: the connection
-     * broke or timed out after it was sent, or a proxy answered 502/504 (or a Cloudflare
-     * origin error). A mutation that isn't repeatable reads the server's state instead.
+     * broke or timed out after it was sent, a proxy answered 502/504 (or a Cloudflare
+     * origin error), or a 2xx body could not be decoded. A mutation that isn't repeatable reads the server's state instead.
      */
     val mayHaveReachedServer: Boolean
         get() {
-            if (earlierAttemptMayHaveArrived) return true
+            if (serverResponseReceived || earlierAttemptMayHaveArrived) return true
             transport?.let { return it != TransportFailure.NotSent }
             return statusCode?.let(::isGatewayFailure) ?: false
         }
@@ -100,16 +102,27 @@ data class OpenCodeClientError(
         }
 
         /**
-         * The message of the server's tagged `CommandExecutionError` (why a command failed, such as its usage)
-         * or of a refused provider connect (`InvalidRequestError` of kind `integration_authorization`).
+         * The message of the server's tagged `CommandExecutionError` (why a command failed, such as its usage),
+         * a refused provider connect, or an automation validation/permission failure.
          */
-        fun commandFailureMessage(body: ByteArray): String? {
+        fun commandFailureMessage(body: ByteArray, path: String? = null): String? {
             val tagged = runCatching { Json.parseToJsonElement(body.decodeToString()) as? JsonObject }.getOrNull() ?: return null
             val tag = (tagged["_tag"] as? JsonPrimitive)?.content
-            val refusedConnect = tag == "InvalidRequestError" && (tagged["kind"] as? JsonPrimitive)?.content == "integration_authorization"
-            if (tag != "CommandExecutionError" && !refusedConnect) return null
-            return (tagged["message"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            val kind = (tagged["kind"] as? JsonPrimitive)?.content
+            val refusedConnect = tag == "InvalidRequestError" && kind == "integration_authorization"
+            val message = (tagged["message"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            val automationRoute = path == AUTOMATION_PATH || path?.startsWith("$AUTOMATION_PATH/") == true
+            val automationFailure = automationRoute && tag in setOf(
+                "AutomationNotFoundError",
+                "SessionNotFoundError",
+                "InvalidRequestError",
+                "ForbiddenError",
+            )
+            if (tag != "CommandExecutionError" && !refusedConnect && !automationFailure) return null
+            return message
         }
+
+        private const val AUTOMATION_PATH = "/api/experimental/automation"
 
         /** A request that got no answer from the server. */
         fun unreachable(transport: TransportFailure) = OpenCodeClientError(UNREACHABLE_MESSAGE, transport = transport)

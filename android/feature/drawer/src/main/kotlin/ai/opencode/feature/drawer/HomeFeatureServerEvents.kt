@@ -20,6 +20,7 @@ import ai.opencode.feature.drawer.HomeFeature.State
 import ai.opencode.feature.session.SessionFeature
 import ai.opencode.feature.session.waitingSessionIDs
 import ai.opencode.feature.settings.ModelVisibilityFeature
+import ai.opencode.feature.settings.StressTestFeature
 import ai.opencode.feature.voice.ServerVoiceSupport
 import ai.opencode.server.OpenCodeLiveContentEvent
 import ai.opencode.server.OpenCodeServerEvent
@@ -31,6 +32,13 @@ import ai.opencode.server.model.OpenCodeProject
  * (`refreshSnapshot`).
  */
 
+
+private fun refreshStressTestModels(state: State): Effect<Action> =
+    if (state.stressTest != null) {
+        Effect.send(Action.StressTest(StressTestFeature.Action.ModelsChanged))
+    } else {
+        Effect.none()
+    }
 
 internal fun HomeFeature.reduceServerEvent(state: State, event: OpenCodeServerEvent): HomeReduced {
     when (event) {
@@ -69,7 +77,10 @@ internal fun HomeFeature.reduceServerEvent(state: State, event: OpenCodeServerEv
                 Effect.none()
             }
             val refreshed = familyAndListRefresh(s)
-            return Reduced(refreshed.state, Effect.merge(refreshed.effect, voiceReconnect))
+            return Reduced(
+                refreshed.state,
+                Effect.merge(refreshed.effect, voiceReconnect, refreshStressTestModels(s)),
+            )
         }
 
         is OpenCodeServerEvent.SessionCreated -> {
@@ -158,6 +169,18 @@ internal fun HomeFeature.reduceServerEvent(state: State, event: OpenCodeServerEv
             dependency(PromptOutbox).forgetAdmitted(event.inputID)
             val s = removingSnapshotQueuedInput(state, event.sessionID, event.inputID)
             return Reduced(s, forwardToSession(s, event.sessionID, SessionFeature.Action.InputCancelled(event.inputID)))
+        }
+
+        is OpenCodeServerEvent.InputPaused -> {
+            // A pause-all is session info: the cached snapshot carries it too, so reopening shows it.
+            var s = state
+            if (event.inputID == null) {
+                s = s.updatingSnapshot(event.sessionID) { it.copy(session = it.session.copy(queuePaused = event.paused)) }
+            }
+            return Reduced(
+                s,
+                forwardToSession(s, event.sessionID, SessionFeature.Action.InputPaused(event.sessionID, event.inputID, event.paused)),
+            )
         }
 
         is OpenCodeServerEvent.AttentionChanged -> {
@@ -372,6 +395,7 @@ internal fun HomeFeature.reduceServerEvent(state: State, event: OpenCodeServerEv
                 } else {
                     Effect.none()
                 },
+                refreshStressTestModels(state),
             ),
         )
 

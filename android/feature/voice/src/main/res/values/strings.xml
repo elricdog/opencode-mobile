@@ -154,6 +154,10 @@
     <string name="voice_error_audio_reset">Audio was reset by the system. Start the call again.</string>
     <string name="voice_error_missing_phone_key">Add your %1$s API key in Settings to use Voice.</string>
 
+    <!-- ServerIA voice (STT/TTS) -->
+    <string name="voice_serveria_error_missing_key">Add your ServerIA key in Settings > Voice to use voice.</string>
+    <string name="voice_serveria_error_failed">Couldn\'t reach ServerIA voice.</string>
+
     <!-- Voice accents -->
     <string name="voice_accent_australian_english">Australian English</string>
     <string name="voice_accent_british_english">British English</string>

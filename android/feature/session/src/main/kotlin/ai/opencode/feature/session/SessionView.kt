@@ -38,6 +38,8 @@ import ai.opencode.feature.composer.RequestDockContext
 import ai.opencode.feature.composer.RequestReviewSheet
 import ai.opencode.feature.composer.composerKeyboardStepHold
 import ai.opencode.feature.media.LocalMediaPresenter
+import ai.opencode.feature.transcript.TranscriptAction
+import ai.opencode.server.model.AgentFileReference
 import ai.opencode.feature.media.MediaPresenter
 import ai.opencode.feature.media.FullscreenViewer
 import ai.opencode.feature.media.FullscreenViewerFeature
@@ -65,6 +67,8 @@ import ai.opencode.core.ui.AccessibilityFocusTarget
 import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.mutableLongStateOf
 import android.os.SystemClock
+import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -1026,10 +1030,50 @@ internal fun <C : Any, CA> StoreOf<State, Action>.rememberOptionalScope(
  * The sheets over the session (iOS `.sheet(item: $store.activePicker)`, the shell output sheet,
  * and the menu's prompts while the Session sheet isn't showing its own).
  */
+private data class PhoneFolderRequest(
+    val identity: State.TaskIdentity,
+    val operation: Long,
+)
+
 @Composable
 private fun SessionSheets(store: StoreOf<State, Action>, listContext: SessionListContext) {
     val activePicker by store.observe { it.activePicker }
+    val filesSource by store.observe { it.filesSource }
+    val filesError by store.observe { it.filesError }
     val dismiss = { store.send(Action.Binding(BindingAction.ActivePicker(null))) }
+    val reducedMotion = rememberReduceMotion()
+    val context = LocalContext.current
+    val host = LocalSessionComposerHost.current
+    val presenter = LocalMediaPresenter.current
+    var phoneFolderRequest by remember { mutableStateOf<PhoneFolderRequest?>(null) }
+    val phoneFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val request = phoneFolderRequest
+        if (request != null && result.resultCode == Activity.RESULT_OK && result.data?.data != null) {
+            store.send(
+                Action.PhoneFolderPicked(
+                    result.resultCode,
+                    result.data,
+                    request.identity,
+                    request.operation,
+                ),
+            )
+        }
+        phoneFolderRequest = null
+    }
+    val choosePhoneFolder = {
+        store.send(Action.FilesOperationStarted)
+        phoneFolderRequest = PhoneFolderRequest(store.state.taskIdentity, store.state.filesGeneration)
+        phoneFolderPicker.launch(
+            Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
+                )
+            },
+        )
+    }
 
     // iOS `onDismiss`: whichever sheet leaves, the Project sheet's folders reset, and the
     // keyboard the model chip put away comes back.
@@ -1047,6 +1091,15 @@ private fun SessionSheets(store: StoreOf<State, Action>, listContext: SessionLis
     }
 
     val sheet = store.rememberOptionalScope({ it.sessionSheet }, Action::SessionSheet)
+    val notepadScope = store.rememberOptionalScope({ it.notepad }, Action::Notepad)
+    val folderBrowser = store.rememberOptionalScope<FolderBrowserFeature.State, FolderBrowserFeature.Action>(
+        { it.folderBrowser },
+        { Action.FolderBrowser(PresentationAction.Presented(it)) },
+    )
+    val phoneFolderBrowser = store.rememberOptionalScope<PhoneFolderBrowserFeature.State, PhoneFolderBrowserFeature.Action>(
+        { it.phoneFolderBrowser },
+        { Action.PhoneFolderBrowser(PresentationAction.Presented(it)) },
+    )
     // The Session sheet's content, composed and measured ahead of its first open.
     SessionSheetPrewarm(
         enabled = activePicker == null,
@@ -1088,10 +1141,6 @@ private fun SessionSheets(store: StoreOf<State, Action>, listContext: SessionLis
         State.ActivePicker.model -> SessionModelPicker(store)
         State.ActivePicker.project -> {
             val project by store.observe { ProjectSheetModel(it.filteredProjects, it.draftProject, it.projectFilter) }
-            val folderBrowser = store.rememberOptionalScope<FolderBrowserFeature.State, FolderBrowserFeature.Action>(
-                { it.folderBrowser },
-                { Action.FolderBrowser(PresentationAction.Presented(it)) },
-            )
             ProjectPickerSheet(
                 projects = project.projects,
                 draftProject = project.draftProject,
@@ -1100,6 +1149,59 @@ private fun SessionSheets(store: StoreOf<State, Action>, listContext: SessionLis
                 onProjectPicked = { store.send(Action.ProjectPicked(it)) },
                 onCancel = dismiss,
                 folderBrowser = folderBrowser,
+                onNewProject = { store.send(Action.NewProjectTapped) },
+            )
+        }
+        State.ActivePicker.newProject -> NewProjectDialog(store)
+        State.ActivePicker.files -> if (folderBrowser != null) {
+            val phoneBrowser = phoneFolderBrowser
+            val phoneContent: (@Composable () -> Unit)? = if (filesSource == State.FilesSource.Phone && phoneBrowser != null) {
+                {
+                    PhoneFolderBrowserView(
+                        store = phoneBrowser,
+                        onCancel = dismiss,
+                        onChoosePhoneFolder = choosePhoneFolder,
+                    )
+                }
+            } else null
+            val phoneBack = phoneBrowser?.takeIf { it.state.routes.size > 1 }
+            FilesSheet(
+                store = folderBrowser,
+                onCancel = dismiss,
+                source = filesSource,
+                errorMessage = filesError,
+                onSourceChanged = { store.send(Action.FilesSourceChanged(it)) },
+                onChoosePhoneFolder = choosePhoneFolder,
+                onBack = phoneBack?.let { browser -> { browser.send(PhoneFolderBrowserFeature.Action.Back) } },
+                phoneContent = phoneContent,
+                onOpenFile = { path ->
+                    val browserState = folderBrowser.state
+                    val relativePath = browserState.relativeFilePath(path)
+                    val root = browserState.rootDirectory
+                    when {
+                        relativePath == null -> Unit
+                        isHtmlFilePath(path) && root != null -> store.send(
+                            Action.OpenWorkspaceFile(
+                                source = serverWorkspaceSource(store.state.server, root),
+                                path = relativePath,
+                                title = AgentFileReference(path).name,
+                                identity = store.state.taskIdentity,
+                                operation = store.state.filesGeneration,
+                            ),
+                        )
+                        else -> {
+                            store.send(Action.FilesOperationStarted)
+                            SessionTranscriptView.handle(
+                                TranscriptAction.OpenFile(AgentFileReference(path)),
+                                store,
+                                context,
+                                host,
+                                presenter,
+                                reducedMotion,
+                            )
+                        }
+                    }
+                },
             )
         }
         State.ActivePicker.requests -> {
@@ -1115,6 +1217,9 @@ private fun SessionSheets(store: StoreOf<State, Action>, listContext: SessionLis
                 onClose = dismiss,
                 onOpenURL = { store.send(Action.LinkTapped(it)) },
             )
+        }
+        State.ActivePicker.notepad -> if (notepadScope != null) {
+            NotepadSheetView(notepad = notepadScope, onDismissRequest = dismiss)
         }
         null -> Unit
     }

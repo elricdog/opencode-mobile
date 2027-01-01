@@ -689,11 +689,25 @@ internal fun SessionFeature.sessionMoved(sessionID: String, directory: String, s
     next.voice?.let { voice -> next = next.copy(voice = voice.sessionMoved(sessionID, directory)) }
     val session = next.session
     if (session?.id != sessionID || session.directory == directory) return Reduced(next)
-    next = next.copy(session = session.copy(directory = directory), refresh = next.refresh?.copy(directoryChanged = true))
+    val filesActive = next.filesInvolved
+    next = next.copy(
+        session = session.copy(directory = directory),
+        refresh = next.refresh?.copy(directoryChanged = true),
+        activePicker = if (filesActive) null else next.activePicker,
+        folderBrowser = if (filesActive) null else next.folderBrowser,
+        phoneFolderBrowser = if (filesActive) null else next.phoneFolderBrowser,
+        filesError = if (filesActive) null else next.filesError,
+        filesSource = if (filesActive) State.FilesSource.Server else next.filesSource,
+        filesGeneration = if (filesActive) next.filesGeneration + 1 else next.filesGeneration,
+    )
+    val fileCancellation = if (filesActive) cancelFileOperations() else Effect.none()
     val pending = startPendingWork(next, RequestDockFeature.State.LoadAttempt.Initial)
     val models = if (pending.state.models.isEmpty()) reloadModels(pending.state) else Reduced(pending.state)
     val shells = refreshShells(models.state)
-    return Reduced(shells.state, Effect.merge(pending.effect, models.effect, shells.effect))
+    return Reduced(
+        shells.state,
+        Effect.merge(fileCancellation, pending.effect, models.effect, shells.effect),
+    )
 }
 
 /** Hands one prompt to the outbox, which delivers its lane's sends in order, and follows it: the run that follows, then the reply. */

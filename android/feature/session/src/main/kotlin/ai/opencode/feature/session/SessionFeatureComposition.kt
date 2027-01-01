@@ -34,10 +34,18 @@ internal fun SessionFeature.reduceCore(state: State, action: Action): Reduced<St
 
 private object ShellOutputSlot
 private object FolderBrowserSlot
+private object PhoneFolderBrowserSlot
 private object VoiceSlot
 
 /** Double optional for the call's viewing page. */
 private data class ViewingBox(val page: VoiceViewingPage?)
+
+private data class NewProjectLifecycle(
+    val picker: State.ActivePicker?,
+    val inFlight: Boolean,
+    val canChooseProject: Boolean,
+    val identity: State.TaskIdentity,
+)
 
 /**
  * The session's reducers composed once per feature; the class keeps the result as its lazy
@@ -115,6 +123,14 @@ internal fun SessionFeature.composedBody(): Reducer<State, Action> {
             child = SessionSheetFeature(),
         )
         reducer = ifLet(
+            parent = reducer,
+            state = { it.notepad },
+            setState = { s, c -> s.copy(notepad = c) },
+            action = { (it as? Action.Notepad)?.action },
+            embed = Action::Notepad,
+            child = NotepadFeature(),
+        )
+        reducer = ifLet(
             id = FolderBrowserSlot,
             parent = reducer,
             state = { it.folderBrowser },
@@ -122,6 +138,17 @@ internal fun SessionFeature.composedBody(): Reducer<State, Action> {
             action = { (it as? Action.FolderBrowser)?.action },
             embed = Action::FolderBrowser,
             child = FolderBrowserFeature(),
+            childID = { listOf(it.server.persistenceID, it.mode, it.rootDirectory) },
+        )
+        reducer = ifLet(
+            id = PhoneFolderBrowserSlot,
+            parent = reducer,
+            state = { it.phoneFolderBrowser },
+            setState = { s, c -> s.copy(phoneFolderBrowser = c) },
+            action = { (it as? Action.PhoneFolderBrowser)?.action },
+            embed = Action::PhoneFolderBrowser,
+            child = PhoneFolderBrowserFeature(),
+            childID = { it.grant },
         )
         ifLet(
             id = VoiceSlot,
@@ -170,7 +197,9 @@ internal fun SessionFeature.composedBody(): Reducer<State, Action> {
                 when {
                     action is Action.ShellOutput && state.shellOutput == null -> Reduced(state)
                     action is Action.SessionSheet && state.sessionSheet == null -> Reduced(state)
+                    action is Action.Notepad && state.notepad == null -> Reduced(state)
                     action is Action.FolderBrowser && state.folderBrowser == null -> Reduced(state)
+                    action is Action.PhoneFolderBrowser && state.phoneFolderBrowser == null -> Reduced(state)
                     action is Action.Voice && state.voice == null -> Reduced(state)
                     else -> core.reduce(state, action)
                 }
@@ -180,6 +209,19 @@ internal fun SessionFeature.composedBody(): Reducer<State, Action> {
 
     val fullBody: Reducer<State, Action> = run {
         sessionReducers
+            // Every exit, identity change, or loss of project eligibility invalidates creation.
+            .onChange({
+                NewProjectLifecycle(it.activePicker, it.newProjectInFlight, it.canChooseProject, it.taskIdentity)
+            }) { old, new, state ->
+                val involved = old.picker == State.ActivePicker.newProject || old.inFlight
+                val leaving = involved && (
+                    new.picker != State.ActivePicker.newProject ||
+                        (old.canChooseProject && !new.canChooseProject) ||
+                        old.identity != new.identity
+                    )
+                if (!leaving) return@onChange Reduced(state)
+                invalidateNewProject(state)
+            }
             // A pending request takes the composer as its answer and gives it back as it was;
             // paging or switching requests moves the bar's words.
             .onChange({ it.answerContext }) { old, _, state -> reconcileAnswering(old, state) }

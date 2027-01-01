@@ -59,6 +59,8 @@ data class OpenCodePendingInput(
     val inlineFiles: List<OpenCodeTranscriptFile> = emptyList(),
     /** Attached images from the inbox payload (inline base64, `media:<hash>`, or unavailable placeholder). */
     val images: List<OpenCodeImageAttachment> = emptyList(),
+    /** Parked at the queue's head until resumed; resuming lets the parked queue run again. */
+    val paused: Boolean = false,
 )
 
 /**
@@ -72,6 +74,7 @@ data class OpenCodeQueuedInput(val input: OpenCodePendingInput, val images: List
     val isCompaction: Boolean get() = input.isCompaction
     val notice: OpenCodeTranscriptItem? get() = input.notice
     val delivery: OpenCodeDelivery get() = input.delivery
+    val paused: Boolean get() = input.paused
 
     /** A plain message waiting for the response to finish; everything else shows in the transcript. */
     val waitsInQueuedPill: Boolean get() = !isCompaction && notice == null && delivery == OpenCodeDelivery.Queue

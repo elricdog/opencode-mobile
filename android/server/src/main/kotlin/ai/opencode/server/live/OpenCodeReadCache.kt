@@ -2,6 +2,7 @@ package ai.opencode.server.live
 
 import ai.opencode.core.strings.localized
 import ai.opencode.server.OpenCodeClientError
+import ai.opencode.server.OpenCodeServer
 import ai.opencode.server.R
 import ai.opencode.server.model.OpenCodeModelCatalog
 import ai.opencode.server.model.OpenCodeSession
@@ -14,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Semaphore
+import java.security.MessageDigest
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Duration.Companion.seconds
@@ -32,7 +34,7 @@ internal class OpenCodeReadCache {
 
     private fun now(): Duration = System.nanoTime().nanoseconds
 
-    private class CatalogEntry(val catalog: OpenCodeModelCatalog, val storedAt: Duration)
+    private class CatalogEntry(val catalog: OpenCodeModelCatalog, val storedAt: Duration, val credentialsFingerprint: String?)
 
     private val modelCatalogs = HashMap<String, CatalogEntry>()
 
@@ -45,16 +47,19 @@ internal class OpenCodeReadCache {
         if (previous != null && previous != version) forgetModelCatalogs(server)
     }
 
-    fun modelCatalog(key: String): OpenCodeModelCatalog? = synchronized(lock) {
+    fun modelCatalog(key: String, server: OpenCodeServer? = null): OpenCodeModelCatalog? = synchronized(lock) {
         val entry = modelCatalogs[key] ?: return null
         if (now() - entry.storedAt >= MODEL_CATALOG_LIFETIME) return null
+        if (server != null && entry.credentialsFingerprint != server.credentialsFingerprint()) return null
         entry.catalog
     }
 
     /** An empty catalog is not kept, so "No Models … then try again" can succeed once a provider connects. */
-    fun storeModelCatalog(catalog: OpenCodeModelCatalog, key: String) {
+    fun storeModelCatalog(catalog: OpenCodeModelCatalog, key: String, server: OpenCodeServer? = null) {
         synchronized(lock) {
-            if (catalog.models.isEmpty()) modelCatalogs.remove(key) else modelCatalogs[key] = CatalogEntry(catalog, now())
+            if (catalog.models.isEmpty()) modelCatalogs.remove(key) else {
+                modelCatalogs[key] = CatalogEntry(catalog, now(), server?.credentialsFingerprint())
+            }
         }
     }
 
@@ -166,4 +171,13 @@ internal class OpenCodeReadCache {
 
         val ancestryError get() = OpenCodeClientError(localized(R.string.server_error_load_session_ancestry))
     }
+}
+
+private fun OpenCodeServer.credentialsFingerprint(): String {
+    val input = buildString {
+        append(username).append('\u0000').append(password).append('\u0000')
+        for (header in headers) append(header.name).append('\u0000').append(header.value).append('\u0000')
+    }
+    return MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }

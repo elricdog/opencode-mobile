@@ -10,6 +10,7 @@ import ai.opencode.feature.session.SessionFeature.Action
 import ai.opencode.feature.session.SessionFeature.CancelID
 import ai.opencode.feature.session.SessionFeature.State
 import ai.opencode.feature.media.BrowserFeature
+import ai.opencode.feature.media.WorkspaceHtmlDocument
 import ai.opencode.feature.media.BrowserLinkPolicy
 import ai.opencode.feature.media.BrowserLinkRoute
 import ai.opencode.feature.media.BrowserReplyStatus
@@ -103,6 +104,7 @@ private fun dropLinkProbe(state: State): Reduced<State, Action> {
  */
 val State.browserReplyStatus: BrowserReplyStatus?
     get() {
+        if (browser.workspace != null) return null
         val peek = browserPeek ?: return null
         if (peek.text != null) return BrowserReplyStatus.Ready
         return if (hasPendingRequests) BrowserReplyStatus.NeedsInput else BrowserReplyStatus.Working
@@ -135,6 +137,54 @@ internal fun SessionFeature.reduceBrowserAndBackgroundWork(state: State, action:
         val shell = state.shells.firstOrNull { it.id == action.shellID }
         if (session == null || shell == null) Reduced(state)
         else Reduced(state.copy(shellOutput = ShellOutputFeature.State(server = state.server, directory = session.directory, shell = shell)))
+    }
+
+    is Action.OpenWorkspaceFile -> {
+        if (!state.isCurrentFileOperation(action.identity, action.operation) || state.activePicker != State.ActivePicker.files) {
+            Reduced(state)
+        } else {
+            val operation = state.filesGeneration + 1
+            Reduced(
+                state.copy(filesGeneration = operation, filesError = null),
+                Effect.merge(
+                    cancelFileOperations(),
+                    Effect.run<Action>(
+                        onError = { _, send -> send(Action.FilesError(action.identity, operation)) },
+                    ) { send ->
+                        val bytes = action.source.read(action.path)
+                            ?: throw OpenCodeClientError(localized(R.string.session_files_open_failed_title))
+                        val document = WorkspaceHtmlDocument(
+                            title = action.title,
+                            virtualPath = action.path,
+                            html = bytes.decodeToString(),
+                            source = action.source,
+                        )
+                        send(Action.WorkspaceFileReady(document, action.identity, operation))
+                    }.cancellable(CancelID.WorkspaceFile, cancelInFlight = true),
+                ),
+            )
+        }
+    }
+
+    is Action.WorkspaceFileReady -> {
+        if (!state.isCurrentFileOperation(action.identity, action.operation) || state.activePicker != State.ActivePicker.files) {
+            Reduced(state)
+        } else {
+            val next = state.copy(
+                filesGeneration = state.filesGeneration + 1,
+                activePicker = null,
+                folderBrowser = null,
+                phoneFolderBrowser = null,
+                filesError = null,
+            )
+            Reduced(
+                next,
+                Effect.merge(
+                    cancelFileOperations(),
+                    Effect.send(Action.Browser(BrowserFeature.Action.OpenWorkspace(action.document))),
+                ),
+            )
+        }
     }
 
     is Action.LinkTapped -> {

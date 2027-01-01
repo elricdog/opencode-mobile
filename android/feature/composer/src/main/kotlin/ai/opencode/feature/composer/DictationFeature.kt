@@ -3,6 +3,7 @@ package ai.opencode.feature.composer
 import ai.opencode.core.dependencies.Dependency
 import ai.opencode.core.haptics.Haptic
 import ai.opencode.core.haptics.HapticsClient
+import ai.opencode.core.strings.localized
 import ai.opencode.core.store.Effect
 import ai.opencode.core.store.Reduced
 import ai.opencode.core.store.Reducer
@@ -225,6 +226,7 @@ object DictationFeature : Reducer<DictationFeature.State, DictationFeature.Actio
 
     private val dictation by Dependency(DictationClient)
     private val haptics by Dependency(HapticsClient)
+    private val toasts by Dependency(DictationToastClient)
 
     override fun reduce(state: State, action: Action): Reduced<State, Action> {
         when (action) {
@@ -314,10 +316,12 @@ object DictationFeature : Reducer<DictationFeature.State, DictationFeature.Actio
         val effect = Effect.run<Action>(
             onError = { error, send ->
                 val message = if (error is CancellationException) null else (error as? DictationError)?.errorDescription ?: error.message
+                if (message != null) toasts.show(message)
                 send(Action.Stopped(errorMessage = message, recording = recording))
             },
         ) { send ->
             DictationLatency.mark("effect_start")
+            toasts.show(localized(R.string.composer_dictation_serveria_listening))
             val transcripts = try {
                 dictation.start(press)
             } catch (cancellation: CancellationException) {
@@ -368,6 +372,7 @@ object DictationFeature : Reducer<DictationFeature.State, DictationFeature.Actio
         return Reduced(
             state.copy(phase = Phase.Finishing(send = send)),
             Effect.run {
+                toasts.show(localized(R.string.composer_dictation_serveria_transcribing))
                 dictation.ends(press, end)
                 dictation.stop(press)
             },

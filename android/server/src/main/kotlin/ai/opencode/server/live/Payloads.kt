@@ -55,6 +55,8 @@ internal data class PendingInputsPayload(val data: List<Item>) {
         val type: String,
         val payload: Payload? = null,
         val delivery: String? = null,
+        /** Parked at the queue's head until resumed (SMIOpenCode fork: pause per item). */
+        val paused: Boolean? = null,
     )
 
     @Serializable
@@ -215,6 +217,11 @@ internal data class SessionPayload(
     val agent: String? = null,
     val cost: Double? = null,
     val revert: RevertPayload? = null,
+    /** The session's queued prompts are parked at their head (SMIOpenCode fork: pause-all). */
+    val queuePaused: Boolean? = null,
+    val tokens: TokensPayload? = null,
+    val outcome: String? = null,
+    val metadata: Map<String, OpenCodeJSONValue>? = null,
 )
 
 @Serializable
@@ -284,10 +291,38 @@ internal data class TimePayload(
     val viewed: Long? = null,
     /** Set (epoch milliseconds) while the session is archived. */
     val archived: Double? = null,
+    /** When the session was created (epoch milliseconds). */
+    val created: Double? = null,
 )
 
 @Serializable
 internal data class LocationPayload(val directory: String)
+
+@Serializable
+internal data class LocationInfoPayload(
+    val directory: String,
+    val project: LocationProjectPayload,
+) {
+    fun toProject(): OpenCodeProject {
+        val root = OpenCodeProject(
+            id = project.id,
+            name = ProjectMark.folderName(project.canonical).ifEmpty { project.canonical },
+            directory = project.canonical,
+        )
+        // Only the canonical checkout keeps the server's project ID. Another worktree and every
+        // subdirectory need their own folder identity instead of inheriting its ancestor's ID.
+        return OpenCodeProject.folder(directory, listOf(root)).copy(
+            name = ProjectMark.folderName(directory).ifEmpty { directory },
+        )
+    }
+}
+
+@Serializable
+internal data class LocationProjectPayload(
+    val id: String,
+    val directory: String,
+    val canonical: String,
+)
 
 @Serializable
 internal data class ActiveSessionPayload(val type: String)
@@ -731,6 +766,9 @@ internal data class OAuthStatusPayload(val status: String, val message: String? 
 
 @Serializable
 internal data class WrittenFilePayload(val path: String)
+
+@Serializable
+internal data class DirectoryPayload(val path: String)
 
 @Serializable
 internal data class DirectoryListingPayload(val location: Location, val data: List<Entry>) {

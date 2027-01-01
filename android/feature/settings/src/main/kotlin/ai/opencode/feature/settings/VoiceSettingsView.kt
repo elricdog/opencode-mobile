@@ -9,13 +9,20 @@ import ai.opencode.core.store.StoreOf
 import ai.opencode.core.store.observe
 import ai.opencode.core.store.scope
 import ai.opencode.core.strings.localized
+import ai.opencode.core.diagnostics.HidesFromScreenshots
 import ai.opencode.core.ui.OpenCodeErrorText
+import ai.opencode.core.ui.OpenCodeFonts
 import ai.opencode.core.ui.OpenCodeIcon
 import ai.opencode.core.ui.OpenCodeRadius
 import ai.opencode.core.ui.OpenCodeTextStyles
+import ai.opencode.core.ui.OpenCodeTextField
 import ai.opencode.core.ui.OpenCodeTheme
 import ai.opencode.core.ui.SFSymbol
 import ai.opencode.core.ui.openCodeTapTarget
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import ai.opencode.feature.voice.CallVoice
 import ai.opencode.feature.voice.ServerVoiceProvider
 import ai.opencode.feature.voice.VoiceCallLog
@@ -98,6 +105,7 @@ internal fun rememberVoiceSharedRevision(): Any {
         remember { shared(SharedKeys.raiseToTalk).flow }.collectAsState().value,
         remember { shared(SharedKeys.openAIAPIKey).flow }.collectAsState().value,
         remember { shared(SharedKeys.xaiAPIKey).flow }.collectAsState().value,
+        remember { shared(SharedKeys.serverAIAPIKey).flow }.collectAsState().value,
         remember { shared(SharedKeys.verifiedVoiceKeyFingerprint).flow }.collectAsState().value,
         remember { shared(VoiceSharedKeys.serverVoiceProvider).flow }.collectAsState().value,
         remember { shared(VoiceSharedKeys.serverVoiceSupportByServer).flow }.collectAsState().value,
@@ -146,6 +154,8 @@ fun VoiceSettingsView(store: SettingsStore) {
     val callSetupHeader = stringResource(R.string.settings_voice_call_setup_header)
     val callsHeader = stringResource(R.string.settings_voice_calls_header)
     val raiseToTalkHint = stringResource(R.string.settings_voice_raise_to_talk_hint)
+    val serveriaHeader = stringResource(R.string.settings_voice_serveria_header)
+    val serveriaFooter = stringResource(R.string.settings_voice_serveria_footer)
 
     SettingsPageScaffold(title = stringResource(R.string.settings_voice_title), store = store) {
         item(key = "scope") {
@@ -224,6 +234,23 @@ fun VoiceSettingsView(store: SettingsStore) {
                 if (state.showsDelegatorRow) {
                     SettingsDivider()
                     VoiceDelegatorSettingsRow(state) { store.send(SettingsFeature.Action.PagePushed(SettingsPage.VoiceDelegator)) }
+                }
+            }
+        }
+        settingsSection(
+            key = "serveria",
+            header = serveriaHeader,
+            footer = footerText(serveriaFooter),
+        ) {
+            ServerIAKeyRow(state, reduceMotion) { voice.send(VoiceSettingsFeature.Action.ServerIAKeyRowTapped) }
+            AnimatedVisibility(
+                visible = state.isEditingServerIAKey,
+                enter = keyEditorEnter(reduceMotion),
+                exit = keyEditorExit(reduceMotion),
+            ) {
+                Column {
+                    SettingsDivider()
+                    ServerIAKeyEditor(state, voice, settings)
                 }
             }
         }
@@ -338,6 +365,65 @@ private fun keyEditorEnter(reduceMotion: Boolean): EnterTransition {
 private fun keyEditorExit(reduceMotion: Boolean): ExitTransition {
     if (reduceMotion) return fadeOut(MotionRole.Layout.animation(reduceMotion = true))
     return shrinkVertically(MotionRole.Layout.animation()) + fadeOut(MotionRole.Layout.animation())
+}
+
+@Composable
+private fun ServerIAKeyRow(state: VoiceSettingsFeature.State, reduceMotion: Boolean, onTap: () -> Unit) {
+    val rotation by animateFloatAsState(
+        if (state.isEditingServerIAKey) 90f else 0f,
+        if (reduceMotion) snap() else MotionRole.Layout.animation(),
+        label = "serveria-key-chevron",
+    )
+    val status = if (state.hasServerIAKey) stringResource(R.string.settings_voice_key_saved) else stringResource(R.string.settings_voice_key_missing)
+    val editKeyLabel = stringResource(R.string.settings_voice_serveria_edit_key_label)
+    val keyRowLabel = stringResource(R.string.settings_voice_serveria_key_row)
+    SettingsRowFrame(
+        Modifier.semantics(mergeDescendants = true) {
+            contentDescription = keyRowLabel
+            stateDescription = status
+            onClick(label = editKeyLabel) { onTap(); true }
+        },
+        onClick = onTap,
+    ) {
+        Text(keyRowLabel, style = SettingsText.title, color = OpenCodeTheme.colors.text, modifier = Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(status, style = SettingsText.title, color = OpenCodeTheme.colors.secondaryText)
+            OpenCodeIcon(SFSymbol.ChevronRight, contentDescription = null, size = 18.dp, tint = OpenCodeTheme.colors.tertiaryText, modifier = Modifier.rotate(rotation))
+        }
+    }
+}
+
+@Composable
+private fun ServerIAKeyEditor(state: VoiceSettingsFeature.State, voice: VoiceStore, settings: (HomeSettingsFeature.Action) -> Unit) {
+    val key = state.serverAIAPIKey.orEmpty()
+    val revealDescription = if (state.revealsServerIAKey) stringResource(R.string.settings_voice_key_hide_description) else stringResource(R.string.settings_voice_key_show_description)
+    HidesFromScreenshots()
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        OpenCodeTextField(
+            value = key,
+            onValueChange = { value ->
+                voice.send(VoiceSettingsFeature.Action.ServerIAAPIKeyEdited(value))
+                settings(HomeSettingsFeature.Action.ServerIAAPIKeyChanged(value.trim().ifEmpty { null }))
+            },
+            placeholder = stringResource(R.string.settings_voice_serveria_key_placeholder),
+            singleLine = true,
+            visualTransformation = if (state.revealsServerIAKey) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+            textStyle = if (state.revealsServerIAKey) OpenCodeTextStyles.subheadline.copy(fontFamily = OpenCodeFonts.monospace) else SettingsText.title,
+            trailingIcon = {
+                Box(
+                    Modifier
+                        .clickable(role = Role.Button) { voice.send(VoiceSettingsFeature.Action.ToggleServerIARevealTapped) }
+                        .openCodeTapTarget()
+                        .semantics { contentDescription = revealDescription },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    OpenCodeIcon(if (state.revealsServerIAKey) SFSymbol.EyeSlash else SFSymbol.Eye, contentDescription = null, tint = OpenCodeTheme.colors.secondaryText)
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 /** Settings → Voice → Voice: the voices the selected model offers, each with a cached TTS preview. */

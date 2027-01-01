@@ -156,6 +156,10 @@
     <string name="voice_error_audio_reset">El sistema ha restablert l\'àudio. Torna a iniciar la trucada.</string>
     <string name="voice_error_missing_phone_key">Afegeix la teva tecla API de %1$s a Configuració per fer servir la veu.</string>
 
+    <!-- ServerIA voice (STT/TTS) -->
+    <string name="voice_serveria_error_missing_key">Afegeix la teva clau ServerIA a Configuració &gt; Veu per fer servir la veu.</string>
+    <string name="voice_serveria_error_failed">No s\'ha pogut contactar amb la veu de ServerIA.</string>
+
     <!-- Voice accents -->
     <string name="voice_accent_australian_english">Anglès australià</string>
     <string name="voice_accent_british_english">Anglès britànic</string>

@@ -49,6 +49,8 @@ fun ExperimentalSettingsView(store: SettingsStore, focus: ExperimentalFeature?) 
         remember(feature) { shared(feature.key).flow }.collectAsState().value
     }
     val all by remember { shared(AllExperiments.key).flow }.collectAsState()
+    val automationsEnabled by remember { shared(AutomationsExperimentalKey).flow }.collectAsState()
+    val stressTestEnabled by remember { shared(StressTestExperimentalKey).flow }.collectAsState()
     val send = { action: HomeSettingsFeature.Action -> store.send(SettingsFeature.Action.Settings(action)) }
     val listState = rememberLazyListState()
     var highlighted by remember { mutableStateOf<ExperimentalFeature?>(null) }
@@ -120,6 +122,35 @@ fun ExperimentalSettingsView(store: SettingsStore, focus: ExperimentalFeature?) 
         }
         settingsSection(key = ExperimentalGroup.transcript, header = header(ExperimentalGroup.transcript)) {
             toggles(ExperimentalGroup.transcript, leadingDivider = false)
+        }
+        settingsSection(key = "automations-experimental") {
+            SettingsToggleRow(
+                title = stringResource(R.string.settings_automations_title),
+                checked = automationsEnabled,
+                onCheckedChange = { store.send(SettingsFeature.Action.AutomationsExperimentalChanged(it)) },
+                symbol = "clock",
+                tint = SettingsTint.Green,
+            )
+        }
+        settingsSection(key = "stress-test-experimental") {
+            SettingsToggleRow(
+                title = stringResource(R.string.settings_stress_test_title),
+                checked = stressTestEnabled,
+                onCheckedChange = { store.send(SettingsFeature.Action.StressTestExperimentalChanged(it)) },
+                symbol = "waveform",
+                tint = SettingsTint.Indigo,
+            )
+            if (stressTestEnabled) {
+                SettingsDivider(inset = true)
+                SettingsRow(
+                    title = stringResource(R.string.settings_stress_test_title),
+                    symbol = "waveform",
+                    tint = SettingsTint.Indigo,
+                    showsChevron = false,
+                ) {
+                    store.send(SettingsFeature.Action.PagePushed(SettingsPage.StressTest))
+                }
+            }
         }
     }
 }

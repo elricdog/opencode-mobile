@@ -66,6 +66,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -167,20 +168,27 @@ fun BrowserPage(
             .testTag("browser"),
     ) {
         if (page != null) {
-            // Edge to edge; the back button above and the bar below are the page's obscured
-            // insets, so it scrolls under them and fixed elements' first/last pixels clear them.
-            BrowserWebViewHost(
-                pageID = page.pageID,
-                url = page.openedURL,
-                insets = BrowserInsets(
-                    top = (safeTop + BrowserMetrics.headerClearance).value,
-                    left = safeArea.calculateLeftPadding(LayoutDirection.Ltr).value,
-                    bottom = (safeArea.calculateBottomPadding() + bottomHeight + 8.dp).value,
-                    right = safeArea.calculateRightPadding(LayoutDirection.Ltr).value,
-                ),
-                onEvent = { store.send(it) },
-                modifier = Modifier.fillMaxSize(),
-            )
+            val workspace = page.workspace
+            if (workspace != null) {
+                key(page.pageID) {
+                    WorkspaceHtmlView(document = workspace, modifier = Modifier.fillMaxSize())
+                }
+            } else {
+                // Edge to edge; the back button above and the bar below are the page's obscured
+                // insets, so it scrolls under them and fixed elements' first/last pixels clear them.
+                BrowserWebViewHost(
+                    pageID = page.pageID,
+                    url = page.openedURL,
+                    insets = BrowserInsets(
+                        top = (safeTop + BrowserMetrics.headerClearance).value,
+                        left = safeArea.calculateLeftPadding(LayoutDirection.Ltr).value,
+                        bottom = (safeArea.calculateBottomPadding() + bottomHeight + 8.dp).value,
+                        right = safeArea.calculateRightPadding(LayoutDirection.Ltr).value,
+                    ),
+                    onEvent = { store.send(it) },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
         // Legibility behind the status bar and the back button, like the session header's wash.
         val surface = canvas
@@ -296,7 +304,7 @@ private fun Bar(store: StoreOf<BrowserFeature.State, BrowserFeature.Action>, pag
                     store.send(BrowserFeature.Action.ForwardTapped)
                 }
                 Address(page, onTap = { store.send(BrowserFeature.Action.AddressTapped) }, Modifier.weight(1f))
-                if (page != null) {
+                if (page != null && page.workspace == null) {
                     // The system's share sheet, presented by the button itself.
                     BarButton("square.and.arrow.up", stringResource(CoreR.string.common_share), "browser-share", enabled = true) {
                         dependency(LinkShareSheet).present(page.url)
@@ -307,21 +315,23 @@ private fun Bar(store: StoreOf<BrowserFeature.State, BrowserFeature.Action>, pag
                 }
             }
         }
-        Surface(
-            onClick = { store.send(if (isAsking) BrowserFeature.Action.AskDismissed else BrowserFeature.Action.AskTapped) },
-            shape = RoundedCornerShape(OpenCodeRadius.card),
-            // The desktop floating surface: flat fill, hairline ring.
-            color = OpenCodeSurfaces.color,
-            border = OpenCodeSurfaces.border,
-            shadowElevation = OpenCodeSurfaces.raisedShadow,
-            modifier = Modifier
-                .size(BrowserMetrics.barHeight)
-                .semantics { contentDescription = if (isAsking) cancelDescription else askDescription }
-                .testTag("browser-ask"),
-        ) {
-            Crossfade(isAsking, Modifier.fillMaxSize(), animationSpec = tween((Motion.fadeStandard * 1000).toInt()), label = "browser-ask") { asking ->
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    OpenCodeIcon(if (asking) "xmark" else "text.bubble", contentDescription = null, tint = OpenCodeTheme.colors.text)
+        if (page?.workspace == null) {
+            Surface(
+                onClick = { store.send(if (isAsking) BrowserFeature.Action.AskDismissed else BrowserFeature.Action.AskTapped) },
+                shape = RoundedCornerShape(OpenCodeRadius.card),
+                // The desktop floating surface: flat fill, hairline ring.
+                color = OpenCodeSurfaces.color,
+                border = OpenCodeSurfaces.border,
+                shadowElevation = OpenCodeSurfaces.raisedShadow,
+                modifier = Modifier
+                    .size(BrowserMetrics.barHeight)
+                    .semantics { contentDescription = if (isAsking) cancelDescription else askDescription }
+                    .testTag("browser-ask"),
+            ) {
+                Crossfade(isAsking, Modifier.fillMaxSize(), animationSpec = tween((Motion.fadeStandard * 1000).toInt()), label = "browser-ask") { asking ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        OpenCodeIcon(if (asking) "xmark" else "text.bubble", contentDescription = null, tint = OpenCodeTheme.colors.text)
+                    }
                 }
             }
         }

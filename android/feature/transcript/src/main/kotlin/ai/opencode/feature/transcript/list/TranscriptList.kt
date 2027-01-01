@@ -134,6 +134,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalFoundationApi::class)
 private fun transcriptListState(index: Int, offset: Int) = LazyListState(
@@ -245,10 +246,13 @@ fun TranscriptList(
     onScrolledUnderHeader: (Float) -> Unit = {},
     borrowedDrag: TranscriptBorrowedDrag? = null,
     onHidesChanged: (Boolean) -> Unit = {},
+    /** A prompt to bring to the top of the list; [onPromptRevealed] says it was handled. */
+    revealPromptID: String? = null,
+    onPromptRevealed: (String) -> Unit = {},
 ) {
     // A new session is a new list (iOS resets the controller; the draft becoming its session keeps it).
     key(configuration.sessionID ?: "draft", configuration.historyGeneration) {
-        TranscriptListContent(configuration, send, modifier, contentPadding, jumpRequest, onShowsJumpButtonChanged, slots, layoutTuning, onScrolledUnderHeader, borrowedDrag, onHidesChanged)
+        TranscriptListContent(configuration, send, modifier, contentPadding, jumpRequest, onShowsJumpButtonChanged, slots, layoutTuning, onScrolledUnderHeader, borrowedDrag, onHidesChanged, revealPromptID, onPromptRevealed)
     }
 }
 
@@ -265,6 +269,8 @@ private fun TranscriptListContent(
     onScrolledUnderHeader: (Float) -> Unit,
     borrowedDrag: TranscriptBorrowedDrag?,
     onHidesChanged: (Boolean) -> Unit,
+    revealPromptID: String?,
+    onPromptRevealed: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -354,6 +360,20 @@ private fun TranscriptListContent(
         if (jumpRequest != lastJump) {
             lastJump = jumpRequest
             scroller.scrollToEnd()
+        }
+    }
+
+    val currentPromptRevealed by rememberUpdatedState(onPromptRevealed)
+    LaunchedEffect(revealPromptID) {
+        val id = revealPromptID ?: return@LaunchedEffect
+        try {
+            // The window that holds the prompt can reach the list a frame after the request.
+            val entryID = withTimeoutOrNull(REVEAL_ROW_LIMIT_MS) {
+                snapshotFlow { currentConfiguration.entries.firstOrNull { it.userMessageID == id }?.id }.first { it != null }
+            }
+            if (entryID != null) scroller.showAtTop(builder.messageItemKey(entryID))
+        } finally {
+            currentPromptRevealed(id)
         }
     }
 
@@ -868,6 +888,8 @@ private class PreviousBuild {
 private const val EARLIER_HISTORY_ROWS = 3
 
 private const val JUMP_BUTTON_DISTANCE = 120
+
+private const val REVEAL_ROW_LIMIT_MS = 2_000L
 
 private const val ROW_MESSAGE = "message"
 

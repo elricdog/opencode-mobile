@@ -393,6 +393,8 @@ internal data class EventPayload(
     /** `session.viewed`'s idle watermark, in epoch milliseconds. */
     val idle: Double? = null,
     val inboxID: String? = null,
+    /** `session.inbox.paused`'s state. */
+    val paused: Boolean? = null,
     val title: String? = null,
     val form: Form? = null,
     val assistantMessageID: String? = null,
@@ -421,7 +423,7 @@ internal data class EventPayload(
     @Serializable data class Form(val sessionID: String)
     @Serializable data class Location(val directory: String? = null)
     @Serializable data class Content(val type: String, val text: String? = null)
-    @Serializable data class InboxItem(val type: String, val payload: PendingInputsPayload.Payload? = null, val delivery: String? = null)
+    @Serializable data class InboxItem(val type: String, val payload: PendingInputsPayload.Payload? = null, val delivery: String? = null, val paused: Boolean? = null)
 
     val textOutput: List<String> get() = OpenCodeToolBounds.output(content?.filter { it.type == "text" }?.mapNotNull { it.text } ?: emptyList())
     val boundedMetadata: Map<String, OpenCodeJSONValue> get() = metadata?.let(OpenCodeToolBounds::metadata) ?: emptyMap()
@@ -444,7 +446,7 @@ private val HANDLED_TYPES = setOf(
     "session.created", "session.forked", "session.viewed",
     "session.revert.staged", "session.revert.cleared", "session.revert.committed",
     "session.renamed", "session.deleted", "session.archived", "session.unarchived",
-    "session.inbox.cancelled", "session.inbox.enqueued", "session.inbox.delivery.changed", "session.inbox.delivered",
+    "session.inbox.cancelled", "session.inbox.enqueued", "session.inbox.delivery.changed", "session.inbox.delivered", "session.inbox.paused",
     "session.step.started", "session.step.streamed", "session.step.ended", "session.step.failed",
     "session.text.started", "session.text.delta", "session.text.ended",
     "session.reasoning.started", "session.reasoning.delta", "session.reasoning.ended",
@@ -583,13 +585,17 @@ private fun serverEvent(type: String, data: EventPayload?): OpenCodeServerEvent?
                 val item = data.item
                 if (inboxID != null && item != null) {
                     pendingInputRows(
-                        PendingInputsPayload(listOf(PendingInputsPayload.Item(inboxID, item.type, item.payload, item.delivery))),
+                        PendingInputsPayload(listOf(PendingInputsPayload.Item(inboxID, item.type, item.payload, item.delivery, item.paused))),
                     ).firstOrNull()
                 } else null
             } else null
             OpenCodeServerEvent.InputEnqueued(id, input)
         }
         "session.inbox.delivered" -> data?.sessionID?.let { OpenCodeServerEvent.InputQueueChanged(it, data.inboxID) }
+        "session.inbox.paused" -> {
+            val id = data?.sessionID ?: return null
+            OpenCodeServerEvent.InputPaused(id, data.inboxID, data.paused == true)
+        }
         "session.step.started" -> content(OpenCodeLiveContentEvent::StepStarted)
         "session.step.streamed" -> content(OpenCodeLiveContentEvent::StepStreamed)
         "session.step.ended", "session.step.failed" -> content(OpenCodeLiveContentEvent::StepEnded)

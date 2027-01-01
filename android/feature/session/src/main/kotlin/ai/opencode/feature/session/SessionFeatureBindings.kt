@@ -23,6 +23,7 @@ import ai.opencode.feature.transcript.markdown.MarkdownQuote
 import ai.opencode.feature.voice.VoiceFeature
 import ai.opencode.server.OpenCodeClientError
 import ai.opencode.server.model.OpenCodeProject
+import kotlinx.coroutines.CancellationException
 import kotlin.time.Duration.Companion.seconds
 
 // The call, Raise to Talk, bindings, and the Project sheet's folders.
@@ -97,6 +98,38 @@ internal fun SessionFeature.reduceCallAndBindings(state: State, action: Action):
             Reduced(state, Effect.run { pasteboard.setString(text) })
         }
     }
+
+    is Action.ListenTapped -> {
+        if (action.text.isBlank()) {
+            Reduced(state)
+        } else {
+            haptics.play(Haptic.tap)
+            val serverIA = serverIA
+            val text = action.text
+            if (state.readingAloud == text) {
+                Reduced(
+                    state.copy(readingAloud = null),
+                    Effect.merge(Effect.cancel(SessionFeature.CancelID.ReadAloud), Effect.run { serverIA.stopReading() }),
+                )
+            } else {
+                Reduced(
+                    state.copy(readingAloud = text),
+                    Effect.run<Action> { send ->
+                        try {
+                            serverIA.readAloud(text)
+                            send(Action.ReadAloudFinished)
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (_: Exception) {
+                            send(Action.ReadAloudFinished)
+                        }
+                    }.cancellable(SessionFeature.CancelID.ReadAloud, cancelInFlight = true),
+                )
+            }
+        }
+    }
+
+    is Action.ReadAloudFinished -> Reduced(if (state.readingAloud == null) state else state.copy(readingAloud = null))
 
     is Action.QuoteTextTapped -> {
         // A request's answer is plain text, so it takes the quote as Markdown.
@@ -199,8 +232,21 @@ internal fun SessionFeature.reduceCallAndBindings(state: State, action: Action):
 
     // Folders are browsed only while the Project sheet is open. Cleared once it has gone, so its
     // stack never changes while it slides away.
-    Action.ProjectPickerDismissed ->
-        Reduced(if (state.activePicker != State.ActivePicker.project) state.copy(folderBrowser = null) else state)
+    Action.ProjectPickerDismissed -> {
+        val clearProject = state.activePicker == null ||
+            (state.activePicker != State.ActivePicker.project && state.folderBrowser?.mode == FolderBrowserFeature.Mode.Project)
+        val clearFiles = state.activePicker == null || state.activePicker != State.ActivePicker.files
+        val filesActive = state.filesInvolved
+        Reduced(
+            state.copy(
+                folderBrowser = if (clearProject || clearFiles) null else state.folderBrowser,
+                phoneFolderBrowser = if (clearFiles) null else state.phoneFolderBrowser,
+                filesError = if (clearFiles) null else state.filesError,
+                filesGeneration = if (filesActive) state.filesGeneration + 1 else state.filesGeneration,
+            ),
+            if (filesActive) cancelFileOperations() else Effect.none(),
+        )
+    }
 
     is Action.FolderBrowser -> {
         val delegate = ((action.action as? PresentationAction.Presented)?.action as? FolderBrowserFeature.Action.Delegate)?.delegate
@@ -210,6 +256,43 @@ internal fun SessionFeature.reduceCallAndBindings(state: State, action: Action):
             Reduced(state)
         }
     }
+
+    is Action.PhoneFolderPicked -> reducePhoneFolderPicked(state, action)
+
+    is Action.PhoneFolderBrowser -> {
+        val delegate = ((action.action as? PresentationAction.Presented)?.action as? PhoneFolderBrowserFeature.Action.Delegate)?.delegate
+        val browser = state.phoneFolderBrowser
+        if (delegate is PhoneFolderBrowserFeature.Delegate.OpenFile && browser != null &&
+            browser.allowsOpen(delegate.grant, delegate.entry)
+        ) {
+            val identity = state.taskIdentity
+            val operation = state.filesGeneration
+            if (isHtmlFilePath(delegate.entry.path)) {
+                Reduced(
+                    state,
+                    Effect.send(
+                        Action.OpenWorkspaceFile(
+                            source = PhoneWorkspaceResourceSource(delegate.grant, delegate.entry),
+                            path = delegate.entry.path,
+                            title = delegate.entry.displayName,
+                            identity = identity,
+                            operation = operation,
+                        ),
+                    ),
+                )
+            } else {
+                Reduced(
+                    state,
+                    Effect.send(Action.PhoneFileTapped(delegate.grant, delegate.entry, identity, operation)),
+                )
+            }
+        } else {
+            Reduced(state)
+        }
+    }
+
+    is Action.PhoneFileTapped -> reducePhoneFileTapped(state, action)
+    is Action.PhoneFileStaged -> reducePhoneFileStaged(state, action)
 
     Action.ComposerSwipedUp -> {
         if (state.hasLiveDictation || state.dictationHold != null) {
